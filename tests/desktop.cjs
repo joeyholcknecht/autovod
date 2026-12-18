@@ -24,7 +24,7 @@ async function main() {
         ...process.env,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
           "--remote-debugging-port=" + port + " --disable-gpu --no-first-run",
-        WEBVIEW2_USER_DATA_FOLDER: path + ".webview",
+        WEBVIEW2_USER_DATA_FOLDER: resolve(require("node:os").tmpdir(), require("node:path").basename(path)+".webview"),
       },
       stdio: "inherit",
     });
@@ -34,6 +34,11 @@ async function main() {
         await new Promise((r) => setTimeout(r, 500));
         if (app.exitCode !== null) throw Error("Desktop exited before WebView2 started: " + app.exitCode);
         browser = await chromium.connectOverCDP("http://127.0.0.1:" + port,{timeout:3000}).catch(e=>{lastError=e.message;return null});
+      }
+      if(!browser && process.env.GITHUB_ACTIONS){
+        execFileSync("powershell.exe",["-NoProfile","-Command",
+          "Get-Process autovod,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,MainWindowTitle,Responding; Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object ParentProcessId -eq "+app.pid+" | Select-Object -ExpandProperty CommandLine; exit 0"
+        ],{stdio:'inherit'});
       }
       assert.ok(browser, "WebView2 did not start: " + lastError);
       const p = browser.contexts()[0].pages()[0];
