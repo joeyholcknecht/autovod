@@ -1,6 +1,6 @@
 # Code signing policy
 
-The [Windows preview](https://github.com/joeyholcknecht/autovod/releases) is unsigned. autovod is pursuing free code signing through [SignPath.io](https://signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/). Approval is pending application and review. No current release claims their signature.
+The [Windows preview](https://github.com/joeyholcknecht/autovod/releases) is unsigned. autovod is pursuing free code signing through [SignPath.io](https://signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/). The project applied on December 18, 2026 and is awaiting review. No current release claims their signature.
 
 ## Release responsibilities
 
