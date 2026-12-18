@@ -5,6 +5,7 @@
 <p align="center"><strong>A local-first film room for competitive Call of Duty</strong></p>
 <p align="center">Windows x64 &nbsp; · &nbsp; Desktop preview 0.13.0 &nbsp; · &nbsp; Rust + Tauri 2 &nbsp; · &nbsp; React + TypeScript</p>
 <p align="center">
+  <a href="https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe"><strong>Download for Windows x64 (.exe)</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/autovod.mp4"><strong>▶ 32-second walkthrough</strong></a> &nbsp; · &nbsp;
   <a href="#live-sync">Live Sync demo</a> &nbsp; · &nbsp;
   <a href="#run-the-windows-preview">Get started</a> &nbsp; · &nbsp;
@@ -56,6 +57,8 @@ The coaching dashboard compares sessions across Hardpoint, Search & Destroy and 
 > **Reading confidence.** The percentage describes how much supporting evidence the scan found. It is not a measured accuracy rate. Replays, cropped HUDs and overlapping markers can obscure players or scores. Verify close calls against the video.
 
 ## Run the Windows preview
+
+**[Download the Windows installer](https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe)** and run **autovod-setup-x64.exe**. Setup installs for your account, downloads and verifies about 120 MB of FFmpeg tools, and adds autovod to the Start menu. No compilation is required. You need an internet connection during setup and [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) for playback. This preview is unsigned, so Windows may show an unknown publisher warning. The [release page](https://github.com/joeyholcknecht/autovod/releases/latest) includes the SHA-256 checksum.
 
 **Portable ZIP** · If you have the Windows x64 portable build, extract the entire ZIP into a writable folder. Verify its SHA-256 against the companion checksum. Run **Setup.cmd** once to fetch and verify FFmpeg and FFprobe. Then launch **autovod.exe** directly. The preview is unsigned. If Windows blocks a script, review it before allowing it under your local policy. The portable build requires WebView2. GitHub's automatic source archives contain source code only.
 
@@ -109,7 +112,7 @@ Pop-Location
 node tests/desktop.cjs
 ~~~
 
-Run `node tests/rooms.cjs` after the debug build for the Windows three-peer integration test. Use `--internet` to exercise live encrypted signaling through EMQX with synthetic media. On a trusted private LAN, add `--lan` to exercise one-code signaling, live video and switching to a local copy. `node tests/transfer-rtc.cjs` runs the room and transfer code over real WebRTC data channels between four browser profiles (Edge on Windows, or set CHROME to a Chrome executable). The Windows desktop smoke test uses generated footage and creates a test review in the current profile. With yt-dlp installed in downloader/bin, run node --test downloader/test.mjs for loopback media tests. Run npm.cmd run portable to create the Windows ZIP and checksum under release/. The optional installer build is for internal testing. See THIRD_PARTY.md before redistributing any builds.
+Run `node tests/rooms.cjs` after the debug build for the Windows three-peer integration test. Use `--internet` to exercise live encrypted signaling through EMQX with synthetic media. On a trusted private LAN, add `--lan` to exercise one-code signaling, live video and switching to a local copy. `node tests/transfer-rtc.cjs` runs the room and transfer code over real WebRTC data channels between four browser profiles (Edge on Windows, or set CHROME to a Chrome executable). The Windows desktop smoke test uses generated footage and creates a test review in the current profile. With yt-dlp installed in downloader/bin, run node --test downloader/test.mjs for loopback media tests. Run npm.cmd run portable to create the Windows ZIP and checksum under release/. To build the download-on-install preview, run `./scripts/windows-installer.ps1` after the portable build with NSIS 3 installed. The separate Tauri installer that bundles FFmpeg remains internal. See THIRD_PARTY.md before redistributing any builds.
 
 The portable archive includes NOTICES.txt, generated from local dependency packages. For a signed build, configure AUTOVOD_SIGN_CERT with your Windows code-signing certificate thumbprint and AUTOVOD_TIMESTAMP_URL with your HTTPS timestamp service. Ensure signtool.exe is on PATH. The packaging script stops on signing or verification failure. With no certificate configured the build remains unsigned.
 

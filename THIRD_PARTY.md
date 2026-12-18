@@ -9,6 +9,6 @@ autovod is independent of Activision, the Call of Duty League, TacMaps and strea
 
 The Windows ZIP includes a generated NOTICES.txt with package versions, source links and available license texts. Supplementary license files in scripts/notices come from the upstream webview2-rs, rust-alloc-no-stdlib and Tauri repositories. The selectors crate uses the MPL 2.0 text shared with cssparser.
 
-The source tree and portable ZIP exclude media binaries and yt-dlp. Tauri installers produced locally bundle media tools. Keep installers internal pending review of exact dependencies, license texts, corresponding source and build scripts, codec requirements and signing. Review notices and licenses for linked application dependencies before distributing a binary.
+The source tree, portable ZIP and public NSIS installer exclude media binaries and yt-dlp. The public installer downloads the pinned FFmpeg archive from Gyan during setup, verifies SHA-256, and installs the supplied license with the tools. It includes NOTICES.txt. Tauri installers produced locally bundle media tools. Keep those bundled Tauri installers internal pending review of exact dependencies, license texts, corresponding source and build scripts, codec requirements and signing. Review notices and licenses for linked application dependencies before distributing a binary.
 
 No project-wide reuse license has been selected for the original application code.
