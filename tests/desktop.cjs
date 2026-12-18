@@ -41,7 +41,8 @@ async function main() {
         ],{stdio:'inherit'});
       }
       assert.ok(browser, "WebView2 did not start: " + lastError);
-      const p = browser.contexts()[0].pages()[0];
+      const context = browser.contexts()[0];
+      const p = context.pages()[0] ?? await context.waitForEvent("page",{timeout:30000});
       p.setDefaultTimeout(10000);
       if (first === null) {
         await p.getByText("Coaching",{exact:true}).click();
