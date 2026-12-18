@@ -40,6 +40,7 @@ import { ClipModal } from "./ClipModal";
 import { Room } from "./room.mts";
 import { nativeStore } from "./transferStore.mts";
 import { TransferDock } from "./TransferPanel";
+import { captureReview } from "./stream";
 import { LiveView } from "./LiveView";
 import {
   addPoint,
@@ -123,7 +124,7 @@ function App() {
   const [layout,setLayout] = useState("original");
   const [burnCaptions, setBurnCaptions] = useState(false);
   const [room]=useState(()=>new Room(nativeStore));
-  const captured=useRef<{id:string;stream:MediaStream}|undefined>(undefined);
+  const captured=useRef<ReturnType<typeof captureReview>|undefined>(undefined);
   const [readyMain,setReadyMain]=useState<string>();
   const [,refreshRoom]=useState(0);
   const [ink,setInk]=useState<Extract<SyncMessage,{type:"draw"}>>();
@@ -150,32 +151,48 @@ function App() {
     locked = useRef(false);
   const d = src?.d ?? 1,
     rows = tab === "notes" ? [] : review[tab];
-  room.changed=()=>{refreshRoom(n=>n+1);if(!room.role){setInk(undefined);expected.current=undefined;}};
-  room.duration=()=>src?.d||room.fallback;
+  room.changed=()=>{
+    if(room.error)message(room.error);
+    if(!room.peers.size||!room.shareMain){captured.current?.stop();captured.current=undefined;}
+    refreshRoom(n=>n+1);
+    if(!room.role){setInk(undefined);expected.current=undefined;}
+  };
+  room.duration=()=>room.fallback||src?.d||0;
   room.mainPath=()=>src?.path;
   room.capture=()=>{
-    const v=player.current as (HTMLVideoElement&{captureStream?:()=>MediaStream})|null;
-    if(!v?.captureStream)return;
-    try{
-      if(captured.current?.id!==src?.id)captured.current={id:src!.id,stream:v.captureStream()};
-      return captured.current?.stream;
-    }catch{return;}
+    const v=player.current;
+    if(!v)return;
+    captured.current??=captureReview(v);
+    return captured.current.stream;
   };
+  useEffect(()=>{
+    // Periodic organizer samples correct missed events, buffering and drift.
+    const timer=setInterval(()=>{
+      if(room.role==="organizer" && room.online.length>1 && player.current?.readyState && !player.current.seeking)
+        room.send(room.state())
+      if(captured.current && ![...room.peers.keys()].some(p=>p.streaming)){
+        captured.current.stop();captured.current=undefined
+      }
+    },2000)
+    return ()=>{clearInterval(timer);captured.current?.stop()}
+  },[room])
   room.onMainReady=setReadyMain;
   useEffect(()=>{
     if(!readyMain||busy||locked.current)return;
     const l=room.last,t=l?l.t+(l.playing?(performance.now()-l.at)/1000:0):0;
     setReadyMain(undefined);
-    void load(readyMain,Math.max(0,t),undefined,true).then(()=>{room.mainReady();message("Full-quality recording opened. You can now clip, draw and analyze.");});
+    void load(readyMain,Math.max(0,t),undefined,true);
   },[readyMain,busy]);
   room.state=()=>({type:"state",playing:!!player.current&&!player.current.paused,t:player.current?.currentTime??0});
   function broadcastPlayback(){
+    if(room.need)return;
     const state=room.state(),target=expected.current;
     if(target&&performance.now()<target.until&&target.playing===state.playing&&Math.abs(state.t-target.t)<(state.playing?0.65:0.05))return;
     expected.current=undefined;
     room.send(state);
   }
   room.receive=m=>{
+    if(room.need && room.role==="member")return;
     if(m.type==="state"){
       const v=player.current;if(!v)return;
       expected.current={...m,until:performance.now()+1500};
@@ -224,7 +241,21 @@ function App() {
         "inspect",
         { path: file, savedId },
       );
-      if(!keepRoom)room.close();setInbox([]);setDrawMode(false);setStrokes([]);setDrawNote("");
+      if(room.role){
+        if(room.role==="organizer"&&id!==src?.id)throw Error("End the room before changing the shared recording.")
+        if(Math.abs(d-room.duration())>1)throw Error("This recording has a different duration. You are still in the room.")
+        if(!keepRoom && room.main?.sha256){
+          const local=await nativeStore.prepare(file);
+          try{if(local.sha256!==room.main.sha256)throw Error("This file does not match the room recording. You are still connected.")}
+          finally{await nativeStore.release(local.token)}
+        }
+        if(id===src?.id && player.current){message("This recording is already open. You are still connected.");return}
+        const l=room.last
+        if(l)at=Math.min(d,l.t+(l.playing?(performance.now()-l.at)/1000:0))
+        if(room.need)room.mainReady()
+        keepRoom=true
+      }else if(keepRoom)return
+      setInbox([]);setDrawMode(false);setStrokes([]);setDrawNote("");
       player.current?.pause();
       if(id===src?.id && player.current) {
         player.current.currentTime=at;
@@ -242,7 +273,8 @@ function App() {
       setPlaying(false);
       setDraft(undefined);
       setTab("ranges");
-      if (saved) message("Restored local review");
+      if(keepRoom)message("Full-quality recording opened. You can now clip, draw and analyze.");
+      else if (saved) message("Restored local review");
     });
   }
   function seek(t: number) {
@@ -602,7 +634,7 @@ function App() {
           ＋ Import video
         </button>
       </header>
-      {!src && room.role==="member" && room.need ? (
+      {room.role==="member" && room.need && room.online.length>0 ? (
         <LiveView room={room} />
       ) : !src ? (
         <section className="empty">
@@ -664,7 +696,11 @@ function App() {
                 <video
                   key={src.id}
                   onLoadedMetadata={e=>{
-                    if(pendingSeek.current>0) e.currentTarget.currentTime=pendingSeek.current;
+                    const last=room.role==="member"?room.last:undefined
+                    if(last){
+                      const t=Math.min(e.currentTarget.duration,last.t+(last.playing?(performance.now()-last.at)/1000:0))
+                      room.receive({type:"state",playing:last.playing,t})
+                    }else if(pendingSeek.current>0)e.currentTarget.currentTime=pendingSeek.current;
                     pendingSeek.current=0;
                   }}
                   ref={player}

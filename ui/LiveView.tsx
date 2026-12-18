@@ -57,10 +57,11 @@ export function LiveView({ room: r }: { room: Room }) {
         </small>
         <div className="live-frame">
           <video ref={ref} autoPlay playsInline muted={muted} />
-          {waiting && (
+          {r.error && !r.stream && <p className="live-wait">{r.error}</p>}
+          {!r.error && waiting && (
             <p className="live-wait">Waiting for the organizer's stream…</p>
           )}
-          {m && !m.stream && (
+          {!r.error && m && !m.stream && (
             <p className="live-wait">
               {r.need === "download"
                 ? "The organizer's device cannot stream. The recording opens here when the download finishes."
@@ -93,9 +94,10 @@ export function LiveView({ room: r }: { room: Room }) {
               </>
             ) : (
               <span>
-                {m?.size
-                  ? `Preparing ${formatBytes(m.size)} download…`
-                  : "Asking the organizer for the recording…"}
+                {r.error ||
+                  (m?.size
+                    ? `Preparing ${formatBytes(m.size)} download…`
+                    : "Waiting for the organizer to verify the recording…")}
               </span>
             )}
           </div>

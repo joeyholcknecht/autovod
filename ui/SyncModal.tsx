@@ -1,3 +1,5 @@
+import { parseLobby } from "./lobby.mts";
+import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Room, inviteDuration, withTeam } from "./room.mts";
@@ -23,6 +25,31 @@ export function SyncModal({
   const [mode, setMode] = useState<"" | "create" | "join">(
     r.role === "member" ? "join" : r.role ? "create" : "",
   );
+  const [route, setRoute] = useState("internet");
+  const automatic = parseLobby(code);
+  const address = () => invoke<string>("room_lan_address");
+  const lanOption = (
+    <label>
+      Invite method
+      <select
+        aria-label="Invite method"
+        disabled={busy}
+        value={route}
+        onChange={(e) => setRoute(e.target.value)}
+      >
+        <option value="internet">Internet · one code</option>
+        <option value="lan">Trusted LAN · one code</option>
+        <option value="manual">Manual · two codes</option>
+      </select>
+      <small>
+        {route === "internet"
+          ? "Uses the public EMQX test broker for encrypted signaling only. Video requires direct WebRTC."
+          : route === "lan"
+            ? "Opens a temporary listener and includes your private address in the invite."
+            : "Send your invite, then paste your teammate’s reply."}
+      </small>
+    </label>
+  );
   const length = inviteDuration(code);
   const haveCopy =
     !!length && !!r.duration() && Math.abs(length - r.duration()) <= 1;
@@ -42,7 +69,12 @@ export function SyncModal({
   const joinAs = (need?: "stream" | "download", folder?: string) =>
     run(async () => {
       r.save(profile());
-      await r.join(code, need, folder);
+      await r.join(
+        code,
+        need,
+        folder,
+        automatic && !automatic.online ? await address() : undefined,
+      );
     });
   const run = async (fn: () => void | Promise<void>) => {
     setBusy(true);
@@ -134,6 +166,15 @@ export function SyncModal({
             </button>
             <small>JOIN A REVIEW</small>
             {nameField}
+            <p>
+              {automatic
+                ? automatic.online
+                  ? "Internet invite · encrypted signaling through the public EMQX test broker. Your app replies automatically."
+                  : "One-code invite · choose how to join. Your device replies automatically over the local network."
+                : code.trim() && length
+                  ? "Manual invite · send the join code back to the organizer."
+                  : "Paste a private invite from a trusted organizer."}
+            </p>
             <textarea
               placeholder="Paste organizer’s invite code"
               rows={3}
@@ -144,6 +185,11 @@ export function SyncModal({
               <p>Ask the organizer for a private invite code.</p>
             ) : !length ? (
               <p>That doesn’t look like a room invite.</p>
+            ) : automatic && !automatic.sharing && !haveCopy ? (
+              <p>
+                Sharing is off. Open the same recording or ask the organizer to
+                enable sharing and send a fresh code.
+              </p>
             ) : haveCopy ? (
               <>
                 <p>
@@ -154,7 +200,9 @@ export function SyncModal({
                   disabled={busy}
                   onClick={() => joinAs()}
                 >
-                  Generate join code
+                  {automatic
+                    ? "Join with local recording"
+                    : "Generate join code"}
                 </button>
               </>
             ) : (
@@ -172,8 +220,8 @@ export function SyncModal({
                   >
                     <strong>Stream · no download</strong>
                     <span>
-                      Starts in seconds. Compressed video that follows the
-                      organizer’s player. No clips or analysis.
+                      Compressed video that follows the organizer’s player. No
+                      clips or analysis.
                     </span>
                   </button>
                   <button
@@ -210,10 +258,18 @@ export function SyncModal({
                   </small>
                   <h2>
                     {r.role === "member" && !r.peers.size
-                      ? "Joining…"
+                      ? r.answer
+                        ? "Waiting for organizer"
+                        : r.automatic
+                          ? "Connecting…"
+                          : "Preparing join code…"
                       : r.team?.name}
                   </h2>
-                  <strong>{r.online.length} online</strong>
+                  {r.online.length > 0 ? (
+                    <strong>{r.online.length} online</strong>
+                  ) : r.peers.size > 0 ? (
+                    <strong>Waiting for roster…</strong>
+                  ) : null}
                   {r.online.map((n, i) => (
                     <span key={i} className="team-online">
                       ● {n}
@@ -294,18 +350,20 @@ export function SyncModal({
                 <>
                   <small>INVITE A TEAMMATE</small>
                   <p>
-                    Open the same recording. Send one private invite per person.
-                    Paste their reply here before inviting the next person.
+                    Send one private invite per person. Enable sharing before
+                    inviting someone without the recording.
                   </p>
                   <label className="check">
                     <input
                       type="checkbox"
+                      disabled={!!r.pending}
                       checked={r.shareMain}
                       onChange={(e) => r.setShareMain(e.target.checked)}
                     />
                     Let teammates without this recording stream it or download
                     it from me
                   </label>
+                  {!r.pending && lanOption}
                   {!r.pending && (
                     <button
                       disabled={busy || r.peers.size >= 7 || !r.duration()}
@@ -315,7 +373,13 @@ export function SyncModal({
                           if (!running) save();
                           setNotice("");
                           setReply("");
-                          await r.offer();
+                          await r.offer(
+                            route === "internet"
+                              ? "internet"
+                              : route === "lan"
+                                ? await address()
+                                : undefined,
+                          );
                         })
                       }
                     >
@@ -325,31 +389,53 @@ export function SyncModal({
                   {r.invite && (
                     <>
                       {codes(r.invite, "invite code")}
-                      <textarea
-                        rows={2}
-                        placeholder="Paste teammate’s join code"
-                        value={reply}
-                        onChange={(e) => setReply(e.target.value)}
-                      />
-                      <button
-                        className="primary"
-                        disabled={!reply.trim() || busy}
-                        onClick={() =>
-                          run(async () => {
-                            await r.connect(reply);
-                            setNotice("Connecting…");
-                          })
-                        }
-                      >
-                        Connect teammate
-                      </button>
+                      {r.automatic ? (
+                        <p>
+                          Send this code privately. It expires in three minutes.
+                          Your teammate connects automatically.
+                        </p>
+                      ) : (
+                        <>
+                          <textarea
+                            rows={2}
+                            placeholder="Paste teammate’s join code"
+                            value={reply}
+                            onChange={(e) => setReply(e.target.value)}
+                          />
+                          <button
+                            className="primary"
+                            disabled={!reply.trim() || busy || r.connecting}
+                            onClick={() =>
+                              run(async () => {
+                                await r.connect(reply);
+                                setNotice("Connecting…");
+                              })
+                            }
+                          >
+                            {r.connecting
+                              ? "Connecting to teammate…"
+                              : "Connect teammate"}
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
                 </>
               )}
+              {r.role === "member" && r.automatic && r.pending && (
+                <p>
+                  Sending your reply automatically. Keep the organizer’s app
+                  open.
+                </p>
+              )}
               {r.answer && (
                 <>
-                  <small>RETURN THIS CODE TO THE ORGANIZER</small>
+                  <small>STEP 2 · RETURN YOUR JOIN CODE</small>
+                  <p>
+                    Send this code to the organizer now. They must paste it
+                    under their invite and click <b>Connect teammate</b>. Keep
+                    this window open until you see the roster.
+                  </p>
                   {codes(r.answer, "join code")}
                 </>
               )}
@@ -363,9 +449,12 @@ export function SyncModal({
                   Cancel invitation
                 </button>
               )}
-              {r.role === "member" && !r.pending && (
+              {r.role === "member" && !r.pending && !!r.online.length && (
                 <>
                   <small>CONNECTED</small>
+                  <button className="primary" onClick={onClose}>
+                    Watch together
+                  </button>
                   <p>
                     The team roster is stored locally. Return to the film room
                     to review together.
@@ -376,7 +465,7 @@ export function SyncModal({
             </section>
           </div>
         )}
-        {running && <TransferSettings room={r} />}
+        {running && !r.pending && <TransferSettings room={r} />}
         {r.error ? (
           <div role="alert">{r.error}</div>
         ) : notice && !r.peers.size ? (

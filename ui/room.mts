@@ -12,6 +12,7 @@ import {
   type Xfer,
 } from "./transfer.mts";
 
+import { Lobby, fetchLobby, parseLobby } from "./lobby.mts";
 const key = "autovod.teams.v1";
 type Profile = { name: string; teams: Team[]; selected: string };
 export function readProfile(storage: Pick<Storage, "getItem">): Profile {
@@ -40,6 +41,8 @@ export function withTeam(p: Profile, team: Team): Profile {
 export const INVITE = "AV12";
 /** Reads the recording length an invite was made for, or undefined if invalid. */
 export function inviteDuration(code: string) {
+  const lan = parseLobby(code);
+  if (lan) return lan.duration;
   const [version, duration, offer] = code.trim().split(".");
   if (
     (version !== "AV12" && version !== "AV13") ||
@@ -58,6 +61,31 @@ export class Room {
   ids = new Map<PeerSync, PeerId>();
   caps = new Map<PeerSync, { v: number; transfer: boolean }>();
   pending?: PeerSync;
+  connecting = false;
+  lobby?: Lobby;
+  private joining?: AbortController;
+  automatic = false;
+  private deadline?: ReturnType<typeof setTimeout>;
+  private stopTimer() {
+    if (this.deadline !== undefined) clearTimeout(this.deadline);
+    this.joining?.abort();
+    this.joining = undefined;
+    this.lobby?.stop();
+    this.lobby = undefined;
+    this.automatic = false;
+    this.connecting = false;
+  }
+  private watch(p: PeerSync, ms: number) {
+    if (this.deadline !== undefined) clearTimeout(this.deadline);
+    this.connecting = true;
+    this.deadline = setTimeout(() => {
+      if (this.pending !== p) return;
+      this.cancel();
+      this.fail(
+        "Connection timed out. Create a fresh invite. A VPN, router or firewall may be blocking direct WebRTC.",
+      );
+    }, ms);
+  }
   role?: "organizer" | "member";
   online: string[] = [];
   /** Members: peers advertised by the organizer (absent from v0.12 organizers). */
@@ -141,6 +169,16 @@ export class Room {
   }
   setShareMain(on: boolean) {
     this.shareMain = on;
+    if (!on) {
+      this.wantsMain.clear();
+      for (const p of this.peers.keys()) {
+        if (p.streaming)
+          void p
+            .stopStream()
+            .then((desc) => desc && this.transmit(p, { type: "sdp", desc }))
+            .catch((e) => this.fail(e));
+      }
+    }
     if (on && !this.transfers.enabled) this.setTransfers(true);
     else this.changed();
   }
@@ -170,30 +208,46 @@ export class Room {
       this.transmit(p, { type: "main", stream: false, download: false });
       return;
     }
+    // Stream setup never waits for a multi-gigabyte SHA-256 pass. A capture
+    // failure must not prevent the independent download path from working.
+    let streaming = p.streaming;
+    try {
+      const media = this.capture();
+      if (media?.getVideoTracks().length && !p.streaming) {
+        const offer = await p.startStream(media);
+        if (offer) this.transmit(p, { type: "sdp", desc: offer });
+      }
+      streaming = p.streaming;
+    } catch {
+      this.fail("Could not capture the player. Download is still available.");
+    }
+    if (!this.shareMain || this.ids.get(p) !== id) return;
+    if (need === "stream") {
+      this.transmit(p, { type: "main", stream: streaming, download: false });
+      return;
+    }
     try {
       this.prepared ??= this.transfers.store.prepare(path).then((x) => {
         this.transfers.track(x.token);
         return x;
       });
       const prep = await this.prepared;
-      const media = this.capture();
+      if (!this.shareMain || this.ids.get(p) !== id || !this.transfers.enabled)
+        return;
       this.transmit(p, {
         type: "main",
-        stream: !!media,
+        stream: streaming,
         download: true,
         name: prep.name,
         size: prep.size,
         sha256: prep.sha256,
       });
-      if (media && !p.streaming) {
-        const offer = await p.startStream(media);
-        if (offer) this.transmit(p, { type: "sdp", desc: offer });
-      }
-      if (need !== "download") return;
       this.wantsMain.add(p);
       await this.offerMain(p);
     } catch (e) {
+      if (this.ids.get(p) !== id) return;
       this.prepared = undefined;
+      this.transmit(p, { type: "main", stream: streaming, download: false });
       this.fail(e);
     }
   }
@@ -283,6 +337,7 @@ export class Room {
   }
   setTransfers(on: boolean) {
     this.transfers.enabled = on;
+    if (!on && this.shareMain) this.setShareMain(false);
     if (!on)
       for (const i of this.transfers.list()) {
         if (i.state === "offered") this.transfers.decline(i.id);
@@ -390,9 +445,9 @@ export class Room {
       if (m.type === "xfer") return this.transfers.control(m);
       if (m.type === "main") {
         this.main = m;
-        if (!m.stream && !m.download)
+        if (!m.download && (this.need === "download" || !m.stream))
           this.fail(
-            "The organizer is not sharing this recording. Open your own copy to join.",
+            "Recording unavailable. Confirm the organizer enabled sharing and can play the video, then retry with a fresh invite.",
           );
         this.checkMain();
         this.changed();
@@ -434,6 +489,7 @@ export class Room {
       (status) => {
         if (this.pending !== p && !this.peers.has(p)) return;
         if (this.pending === p) {
+          this.stopTimer();
           this.pending = undefined;
           this.invite = this.answer = "";
         }
@@ -454,13 +510,21 @@ export class Room {
             // idempotent, and a v0.12 organizer still answers the first with the roster.
             let tries = 0;
             const retry = setInterval(() => {
-              if (!this.peers.has(p) || this.online.length || ++tries > 5)
+              if (!this.peers.has(p) || this.online.length)
                 clearInterval(retry);
-              else greet();
+              else if (++tries > 5) {
+                clearInterval(retry);
+                this.close();
+                this.fail(
+                  "Connected, but no roster arrived. Check both app versions and create a fresh invite.",
+                );
+              } else greet();
             }, 3000);
           }
         } else {
+          const joined = this.peers.has(p);
           const id = this.ids.get(p);
+          this.wantsMain.delete(p);
           this.peers.delete(p);
           this.ids.delete(p);
           this.caps.delete(p);
@@ -471,6 +535,9 @@ export class Room {
           }
           if (!this.peers.size && !this.pending) this.close();
           else this.presence();
+          this.error = joined
+            ? "A teammate disconnected. Use a fresh invite to reconnect."
+            : "Direct connection failed. Generate a new invite. Check guest Wi-Fi isolation, VPN routing or firewall restrictions on both devices.";
         }
         this.changed();
       },
@@ -489,14 +556,41 @@ export class Room {
     this.pending = p;
     return p;
   }
-  async offer() {
+  async offer(lan?: string) {
     if (!this.team || this.role === "member") throw Error("Save a team first.");
     const p = this.make();
     this.role = "organizer";
     this.changed();
     try {
-      const code = await p.createInvite();
-      if (this.pending === p)
+      const code = await p.createInvite(lan === "internet" ? undefined : lan);
+      if (this.pending !== p) return;
+      if (lan) {
+        const lobby = (this.lobby = new Lobby());
+        this.automatic = true;
+        const invite = await lobby.start(
+          lan,
+          this.duration(),
+          this.shareMain,
+          code,
+          (answer) => {
+            if (this.pending !== p) return;
+            this.invite = "";
+            void this.connect(answer).catch((e) => {
+              if (this.pending === p) {
+                this.cancel();
+                this.fail(e);
+              }
+            });
+          },
+          (reason) => {
+            if (this.pending === p) {
+              this.cancel();
+              this.fail(reason || "Invite expired. Create a fresh invite.");
+            }
+          },
+        );
+        if (this.pending === p) this.invite = invite;
+      } else
         this.invite = INVITE + "." + Math.round(this.duration()) + "." + code;
     } catch (e) {
       if (this.pending === p) this.cancel();
@@ -508,13 +602,21 @@ export class Room {
    * Joins with the same local recording, or without it by choosing to stream or
    * download it from the organizer (`folder` is required for downloads).
    */
-  async join(code: string, need?: Need, folder?: string) {
-    const [version, duration, offer] = code.trim().split(".");
+  async join(code: string, need?: Need, folder?: string, lan?: string) {
+    const auto = parseLobby(code);
+    if (auto && need && !auto.sharing)
+      throw Error(
+        "Ask the organizer to enable sharing and create a new invite.",
+      );
+    const [version, duration, offer] = auto
+      ? [INVITE, String(auto.duration), "auto"]
+      : code.trim().split(".");
     if (
       this.role ||
       (version !== "AV12" && version !== "AV13") ||
       !offer ||
-      !Number.isFinite(+duration)
+      !Number.isFinite(+duration) ||
+      +duration <= 0
     )
       throw Error("Paste a new room invite.");
     if (need) {
@@ -540,8 +642,26 @@ export class Room {
     this.role = "member";
     this.changed();
     try {
-      const answer = await p.acceptInvite(offer);
-      if (this.pending === p) this.answer = answer;
+      this.automatic = !!auto;
+      this.changed();
+      const remote = auto
+        ? await fetchLobby(auto, (this.joining = new AbortController()))
+        : undefined;
+      try {
+        if (this.pending !== p) return;
+        const answer = await p.acceptInvite(remote?.offer ?? offer, lan);
+        if (this.pending === p) {
+          if (remote) {
+            this.watch(p, 35000);
+            await remote.reply(answer);
+          } else {
+            this.answer = answer;
+            this.watch(p, 90000);
+          }
+        }
+      } finally {
+        remote?.stop();
+      }
     } catch (e) {
       if (this.pending === p) this.cancel();
       throw e;
@@ -551,9 +671,15 @@ export class Room {
   async connect(code: string) {
     if (!this.pending || this.role !== "organizer")
       throw Error("Create an invite first.");
-    await this.pending.acceptAnswer(code.trim());
+    const p = this.pending;
+    await p.acceptAnswer(code.trim());
+    if (this.pending === p) {
+      this.watch(p, 35000);
+      this.changed();
+    }
   }
   cancel() {
+    this.stopTimer();
     const p = this.pending;
     this.pending = undefined;
     this.invite = this.answer = "";
@@ -562,6 +688,8 @@ export class Room {
     this.changed();
   }
   close() {
+    this.stopTimer();
+    this.wantsMain.clear();
     const peers = [...this.peers.keys()];
     if (this.pending) peers.push(this.pending);
     this.pending = undefined;
@@ -578,6 +706,7 @@ export class Room {
     this.need = this.folder = this.main = this.stream = this.last = undefined;
     this.fallback = 0;
     this.prepared = undefined;
+    this.shareMain = false;
     for (const p of peers) p.close();
     this.changed();
   }

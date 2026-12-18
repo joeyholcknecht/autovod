@@ -638,3 +638,38 @@ test("joining without the recording: invites, needs, main info and renegotiation
     undefined,
   );
 });
+
+import { localSignal, readRoomSignal } from "../ui/sync.mts";
+test("LAN fallback is opt-in and preserves existing ICE routes", () => {
+  const line="a=candidate:42 1 udp 2122260223 sample.local 54545 typ host generation 0";
+  const offer={type:"offer",sdp:"v=0\r\n"+line+"\r\n"};
+  assert.deepEqual(readRoomSignal(localSignal(offer),"offer"),offer);
+  const lan=readRoomSignal(localSignal(offer,"192.168.1.25"),"offer");
+  assert.ok(lan.sdp.includes(line));
+  assert.ok(lan.sdp.includes("192.168.1.25 54545 typ host"));
+  assert.throws(()=>localSignal(offer,"8.8.8.8"));
+  assert.throws(()=>localSignal(offer,"192.168.1.25\r\na=test"));
+  assert.throws(()=>readRoomSignal(localSignal(offer),"answer"),/return code/);
+  assert.throws(()=>readRoomSignal(localSignal({type:"answer",sdp:"v=0\r\n"}),"answer"),/no connection routes/);
+});
+
+import {parseLobby} from "../ui/lobby.mts";
+test("short LAN codes validate endpoint, format and recording length",()=>{
+  const secret="a".repeat(43)
+  const code="AVLAN1:120:1:192.168.1.50:52001:"+secret
+  assert.equal(inviteDuration(code),120)
+  assert.equal(parseLobby(code).sharing,true)
+  for(const bad of ["8.8.8.8","127.0.0.1","169.254.169.254","10.999.0.2","172.32.0.1","localhost"])
+    assert.equal(parseLobby(code.replace("192.168.1.50",bad)),undefined)
+  for(const bad of ["808","70000","-1","abc"])assert.equal(parseLobby(code.replace("52001",bad)),undefined)
+  assert.equal(parseLobby(code.slice(0,-1)),undefined)
+})
+
+test("internet invites accept a canonical key and no supplied broker address",()=>{
+  const code="AVNET1:120:1:"+"A".repeat(43)
+  assert.equal(inviteDuration(code),120)
+  assert.equal(parseLobby(code).online,true)
+  assert.equal(parseLobby(code.replace(":1:",":0:")).sharing,false)
+  for(const bad of [code+":example.org",code.slice(0,-1),code+"=",code.replace("120","0"),code.replace("120","604801"),code.replace(":1:",":2:"),code.slice(0,-1)+"B"])
+    assert.equal(parseLobby(bad),undefined)
+})

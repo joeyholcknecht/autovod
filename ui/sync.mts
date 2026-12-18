@@ -167,18 +167,81 @@ export function parseSyncMessage(raw: string): SyncMessage | undefined {
   }
 }
 
-function waitIce(pc: RTCPeerConnection): Promise<void> {
-  if (pc.iceGatheringState === "complete") return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      if (pc.iceGatheringState === "complete") {
-        pc.removeEventListener("icegatheringstatechange", done);
+// There is no trickle signaling after copying the code. Give slower interfaces time
+// to gather routes and never hand out an empty offer or answer.
+async function waitIce(pc: RTCPeerConnection) {
+  if (pc.iceGatheringState !== "complete")
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        pc.removeEventListener("icegatheringstatechange", check);
         resolve();
-      }
-    };
-    pc.addEventListener("icegatheringstatechange", done);
-    setTimeout(resolve, 1800);
-  });
+      };
+      const check = () => {
+        if (pc.iceGatheringState === "complete") finish();
+      };
+      const timer = setTimeout(finish, 6000);
+      pc.addEventListener("icegatheringstatechange", check);
+      check();
+    });
+  if (!pc.localDescription?.sdp.includes("a=candidate:"))
+    throw Error(
+      "No network routes found. Check connectivity and create a new invite.",
+    );
+}
+
+// Explicit opt-in for a trusted LAN. Keep browser-generated routes as fallbacks.
+export function localSignal(desc: RTCSessionDescriptionInit, lan?: string) {
+  if (!lan) return encodeSignal(desc);
+  const octets = lan.split(".").map(Number);
+  if (
+    !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(lan) ||
+    octets.some((x) => x > 255) ||
+    !(
+      octets[0] === 10 ||
+      (octets[0] === 192 && octets[1] === 168) ||
+      (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+    )
+  )
+    throw Error("Expected a private IPv4 address.");
+  const lines = desc.sdp!.split("\r\n");
+  let i = 0;
+  const sdp = lines
+    .flatMap((line) => {
+      const fields = line.split(" ");
+      if (
+        !line.startsWith("a=candidate:") ||
+        fields[2]?.toLowerCase() !== "udp" ||
+        !fields[4]?.endsWith(".local") ||
+        fields[7] !== "host"
+      )
+        return [line];
+      fields[0] = "a=candidate:lan" + ++i;
+      fields[4] = lan;
+      return [fields.join(" "), line];
+    })
+    .join("\r\n");
+  return encodeSignal({ type: desc.type, sdp });
+}
+
+export function readRoomSignal(raw: string, type: "offer" | "answer") {
+  let desc: RTCSessionDescriptionInit;
+  try {
+    desc = decodeSignal(raw);
+  } catch {
+    throw Error(
+      "Incomplete code. Copy the whole code again without extra text.",
+    );
+  }
+  if (desc.type !== type)
+    throw Error(
+      type === "answer"
+        ? "Paste the teammate’s return code, not the organizer’s invite."
+        : "Paste an organizer invite, not a join reply.",
+    );
+  if (!desc.sdp?.includes("a=candidate:"))
+    throw Error("This code has no connection routes. Ask for a fresh invite.");
+  return desc;
 }
 
 export const FILE_CHANNEL = "autovod-file";
@@ -368,24 +431,24 @@ export class PeerSync {
     return this.pc.localDescription!.toJSON() as RTCSessionDescriptionInit;
   }
 
-  async createInvite(): Promise<string> {
+  async createInvite(lan?: string): Promise<string> {
     this.wireChannel(this.pc.createDataChannel("autovod-sync"));
     const offer = await this.pc.createOffer();
     await this.pc.setLocalDescription(offer);
     await waitIce(this.pc);
-    return encodeSignal(this.pc.localDescription!);
+    return localSignal(this.pc.localDescription!, lan);
   }
 
-  async acceptInvite(inviteCode: string): Promise<string> {
-    await this.pc.setRemoteDescription(decodeSignal(inviteCode));
+  async acceptInvite(inviteCode: string, lan?: string): Promise<string> {
+    await this.pc.setRemoteDescription(readRoomSignal(inviteCode, "offer"));
     const answer = await this.pc.createAnswer();
     await this.pc.setLocalDescription(answer);
     await waitIce(this.pc);
-    return encodeSignal(this.pc.localDescription!);
+    return localSignal(this.pc.localDescription!, lan);
   }
 
   async acceptAnswer(answerCode: string): Promise<void> {
-    await this.pc.setRemoteDescription(decodeSignal(answerCode));
+    await this.pc.setRemoteDescription(readRoomSignal(answerCode, "answer"));
   }
 
   send(msg: SyncMessage) {

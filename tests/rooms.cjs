@@ -16,20 +16,27 @@ const openRoom = (p) =>
     .first()
     .click();
 const closeRoom = (p) => click(p.locator(".sync-modal"), "Close");
+const prefix = "review-" + Date.now() + "-";
+const internet = process.argv.includes("--internet");
+const automatic = internet || process.argv.includes("--lan");
 async function launch(i) {
-  const path = join(root, "review-" + i + ".mp4");
+  const path = join(root, prefix + i + ".mp4");
   fs.copyFileSync(fixture, path);
   const port = 22000 + Math.floor(Math.random() * 20000);
-  const app = spawn("src-tauri/target/debug/autovod.exe", [path], {
-    env: {
-      ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: join(root, "profile" + i),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        "--remote-debugging-port=" +
-        port +
-        " --disable-background-timer-throttling --disable-renderer-backgrounding",
+  const app = spawn(
+    process.env.AUTOVOD_TEST_EXE || "src-tauri/target/debug/autovod.exe",
+    automatic && i === 2 ? [] : [path],
+    {
+      env: {
+        ...process.env,
+        WEBVIEW2_USER_DATA_FOLDER: join(root, "profile" + i),
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+          "--remote-debugging-port=" +
+          port +
+          " --disable-background-timer-throttling --disable-renderer-backgrounding",
+      },
     },
-  });
+  );
   apps.push(app);
   let b;
   for (let n = 0; n < 60 && !b; n++) {
@@ -41,27 +48,40 @@ async function launch(i) {
   assert.ok(b, "WebView2 unavailable");
   browsers.push(b);
   const p = b.contexts()[0].pages()[0];
-  p.setDefaultTimeout(12000);
-  await p
-    .locator("video")
-    .first()
-    .evaluate((v) => {
-      v.muted = true;
-    });
+  p.setDefaultTimeout(internet ? 35000 : 12000);
+  if (!automatic || i !== 2)
+    await p
+      .locator("video")
+      .first()
+      .evaluate((v) => {
+        v.muted = true;
+      });
   await openRoom(p);
   await p.getByPlaceholder("Gamertag").fill(["Coach", "Alex", "Jordan"][i]);
   return p;
 }
 async function pair(a, b, n) {
+  await a
+    .getByLabel("Invite method")
+    .selectOption(internet ? "internet" : automatic ? "lan" : "manual");
+  if (automatic && n === 3) await a.getByLabel(/Let teammates/).check();
   await click(a, "Create invite code");
   await click(b, "Join a review");
   const inv = await a.getByLabel("invite code", { exact: true }).inputValue();
   await b.getByPlaceholder(/Paste organizer/).fill(inv);
-  await click(b, "Generate join code");
-  await a
-    .getByPlaceholder(/Paste teammate/)
-    .fill(await b.getByLabel("join code", { exact: true }).inputValue());
-  await click(a, "Connect teammate");
+  if (automatic) {
+    assert.ok(inv.startsWith(internet ? "AVNET1:" : "AVLAN1:"));
+    await click(
+      b,
+      n === 3 ? "Stream · no download" : "Join with local recording",
+    );
+  } else {
+    await click(b, "Generate join code");
+    await a
+      .getByPlaceholder(/Paste teammate/)
+      .fill(await b.getByLabel("join code", { exact: true }).inputValue());
+    await click(a, "Connect teammate");
+  }
   for (const p of [a, b])
     await p.getByText(n + " online", { exact: true }).waitFor();
 }
@@ -86,6 +106,15 @@ async function main() {
   await a.getByPlaceholder("Team name").fill("Northside");
   await a.getByPlaceholder("Player names").fill("Alex\nJordan\nSam\nTaylor");
   await click(a, "Save workspace");
+  if (automatic)
+    await a.evaluate(
+      async (path) => {
+        const api = window.__TAURI_INTERNALS__;
+        const [id] = await api.invoke("inspect", { path });
+        await api.invoke("persist", { id, data: { ranges: [], clips: [] } });
+      },
+      join(root, prefix + "0.mp4"),
+    );
   await pair(a, b, 2);
   await pair(a, c, 3);
   for (const p of [a, b, c]) {
@@ -95,6 +124,51 @@ async function main() {
   await a.screenshot({ path: join(root, "team.png") });
   for (const p of [a, b, c]) await closeRoom(p);
   const video = (p) => p.locator("video").first();
+  if (automatic) {
+    await c.waitForFunction(
+      () => document.querySelector(".live-frame video")?.videoWidth > 0,
+    );
+    const pixels = () =>
+      video(c).evaluate((v) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 40;
+        canvas.height = 30;
+        canvas.getContext("2d").drawImage(v, 0, 0, 40, 30);
+        return canvas.toDataURL();
+      });
+    const first = await pixels();
+    await video(a).evaluate((v) => v.play());
+    await c.waitForFunction(() =>
+      document
+        .querySelector(".live-view code")
+        ?.textContent.includes("00:00:02"),
+    );
+    assert.notEqual(await pixels(), first);
+    await click(c, "Pause");
+    await a.waitForFunction(() => document.querySelector("video").paused);
+    await click(c, "+10s");
+    await a.waitForFunction(
+      () => document.querySelector("video").currentTime > 11,
+    );
+    await click(c, "Play");
+    await a.waitForFunction(() => !document.querySelector("video").paused);
+    await click(c, "Library");
+    await c
+      .getByPlaceholder(/Filter by map, team, filename/)
+      .fill(prefix + "0.mp4");
+    await c.locator(".lib-session-row button").first().click();
+    await c.waitForFunction(
+      () =>
+        document.querySelector(".video-box video")?.currentTime > 11 &&
+        !document.querySelector(".video-box video").paused,
+    );
+    await c.getByText("Live · 3", { exact: true }).waitFor();
+    await video(a).evaluate((v) => v.pause());
+    await c.waitForFunction(() => document.querySelector("video").paused);
+    console.log(
+      "One-code join, paused frame, motion, remote controls and in-room file switch passed",
+    );
+  }
   await video(b).evaluate((v) => (v.currentTime = 8));
   for (const p of [a, c])
     await p.waitForFunction(
@@ -130,6 +204,7 @@ async function main() {
   await a.waitForFunction(
     () => Math.abs(document.querySelector("video").currentTime - 16) < 0.1,
   );
+  if (automatic) return;
   await c.reload();
   await c.getByText("Notes · 1").waitFor();
   await c.locator(".draw-chip").waitFor();

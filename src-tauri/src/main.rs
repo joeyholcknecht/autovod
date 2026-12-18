@@ -2,6 +2,7 @@
 mod align;
 mod analysis;
 mod downloads;
+mod lobby;
 mod maps;
 mod players;
 mod transfer;
@@ -922,14 +923,30 @@ async fn ask_coach(
     .await
     .map_err(err)?
 }
+// Ask the OS for the outbound interface only. UDP connect does not send a packet.
+#[tauri::command]
+fn room_lan_address() -> Res<String> {
+    use std::net::{IpAddr, UdpSocket};
+    let socket = UdpSocket::bind("0.0.0.0:0").map_err(err)?;
+    socket.connect("192.0.2.1:9").map_err(err)?;
+    match socket.local_addr().map_err(err)?.ip() {
+        IpAddr::V4(ip) if ip.is_private() => Ok(ip.to_string()),
+        _ => Err("No private IPv4 route. Use manual invite exchange instead.".into()),
+    }
+}
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(transfer::Transfers::default())
+        .manage(lobby::Lobby::default())
         .invoke_handler(tauri::generate_handler![
             downloads::download_vod,
             downloads::save_download_scan,
             write_reel,
+            room_lan_address,
+            lobby::lobby_start,
+            lobby::lobby_stop,
+            lobby::lobby_exchange,
             startup,
             inspect,
             persist,
