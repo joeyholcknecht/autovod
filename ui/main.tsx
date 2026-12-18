@@ -33,6 +33,7 @@ import {
 } from "./Telestrator";
 import { PovTile, type PovSource } from "./MultiPov";
 import { SyncModal } from "./SyncModal";
+import { Lobby } from "./HomeLobby";
 import { CoachModal } from "./CoachModal";
 import { Timeline } from "./Timeline";
 import { Highlights } from "./HighlightPanel";
@@ -121,6 +122,13 @@ function App() {
   const [povs, setPovs] = useState<PovSource[]>([]);
   const [playing, setPlaying] = useState(false);
   const [showSync, setShowSync] = useState(false);
+  const [syncMode, setSyncMode] = useState<"" | "create" | "join">("");
+  const [recentReviews, setRecentReviews] = useState<SavedReviewEntry[]>([]);
+  useEffect(() => {
+    invoke<SavedReviewEntry[]>("list_reviews")
+      .then(setRecentReviews)
+      .catch(() => {});
+  }, [src?.id]);
   const [coachBrief, setCoachBrief] = useState<string>();
   const [layout,setLayout] = useState("original");
   const [burnCaptions, setBurnCaptions] = useState(false);
@@ -606,62 +614,106 @@ function App() {
   }
   return (
     <main>
-      <header>
-        <img src="./mark.svg" width="38" />
-        <strong>autovod</strong>
-        <span> / &nbsp; FILM ROOM</span>
+      <header className="app-header">
+        <button
+          type="button"
+          className="app-brand"
+          title="autovod Film Room"
+          onClick={() => {
+            if (showSync) setShowSync(false);
+          }}
+        >
+          <img src="./mark.svg" width="30" height="30" alt="" />
+          <strong>autovod</strong>
+          <span className="app-brand-sep">/ FILM ROOM</span>
+        </button>
+        <div className="app-nav" role="navigation" aria-label="Primary">
+          <button
+            className={!src && !board && !dashboard && !library ? "is-active" : ""}
+            disabled={!!busy}
+            onClick={() => {
+              setBoard(undefined);
+              setDashboard(undefined);
+              setLibrary(undefined);
+              setDownloads(false);
+              if (src && !room.role && !drawMode) setSrc(undefined);
+            }}
+          >
+            Lobby
+          </button>
+          <button onClick={()=>setBoard({initial:chapters.find(c=>pos>=c.start && pos<c.end) ?? chapters[0]})}>Maps</button>
+          <button disabled={!!busy} onClick={()=>void task("Loading dashboard",async()=>{
+            player.current?.pause();
+            setDashboard(await invoke<SavedReviewEntry[]>("list_reviews"));
+          })}>Coaching</button>
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              void task("Loading library", async () => {
+                setLibrary(await invoke<SavedReviewEntry[]>("list_reviews"));
+              })
+            }
+          >
+            Library
+          </button>
+        </div>
         <div className="grow" />
-        <button
-          disabled={!!busy}
-          className={room.peers.size ? "primary" : ""}
-          onClick={() => {if(drawMode&&!room.role){message("Save or close your drawing before joining a room.");return;}setShowSync(true)}}
-        >
-          {room.online.length ? "Live · "+room.online.length : "Teams · Live sync"}
-        </button>
-        <button onClick={()=>{player.current?.pause();setDownloads(true);}}>
-          {busy==="Download queue"?"Queue •":"Download VOD"}
-        </button>
-        <button onClick={()=>setBoard({initial:chapters.find(c=>pos>=c.start && pos<c.end) ?? chapters[0]})}>Maps</button>
-        <button disabled={!!busy} onClick={()=>void task("Loading dashboard",async()=>{
-          player.current?.pause();
-          setDashboard(await invoke<SavedReviewEntry[]>("list_reviews"));
-        })}>Coaching</button>
-        <button
-          disabled={!!busy}
-          onClick={() =>
-            void task("Loading library", async () => {
-              setLibrary(await invoke<SavedReviewEntry[]>("list_reviews"));
-            })
-          }
-        >
-          Library
-        </button>
-        <button
-          className="primary"
-          disabled={!!busy}
-          onClick={() => load()}
-        >
-          ＋ Import video
-        </button>
+        <div className="header-actions">
+          <button
+            disabled={!!busy}
+            className={room.peers.size ? "primary" : ""}
+            onClick={() => {if(drawMode&&!room.role){message("Save or close your drawing before joining a room.");return;}setSyncMode("");setShowSync(true)}}
+          >
+            {room.online.length ? "Live · "+room.online.length : "Teams · Live sync"}
+          </button>
+          <button onClick={()=>{player.current?.pause();setDownloads(true);}}>
+            {busy==="Download queue"?"Queue •":"Download VOD"}
+          </button>
+          <button
+            className="primary"
+            disabled={!!busy}
+            onClick={() => load()}
+          >
+            ＋ Import video
+          </button>
+        </div>
       </header>
       {room.role==="member" && room.need && room.online.length>0 ? (
         <LiveView room={room} remote={remoteStrokes} saved={streamSaved} onSave={m=>setStreamSaved(list=>[...list.slice(-99),m])} />
       ) : !src ? (
-        <section className="empty">
-          <article>
-            <small>LOCAL REVIEW &nbsp; / &nbsp; 01</small>
-            <h1>Open a recording</h1>
-            <p>Drop a match here or choose a video from your computer.</p>
-            <button
-              className="primary"
-              disabled={!!busy}
-              onClick={() => load()}
-            >
-              Choose video
-            </button>
-            <p>MP4 · WebM · MOV · MKV</p>
-          </article>
-        </section>
+        <Lobby
+          entries={recentReviews}
+          room={room}
+          myTeam={myTeam}
+          busy={!!busy}
+          onHost={() => {
+            if (drawMode && !room.role) {
+              message("Save or close your drawing before hosting a room.");
+              return;
+            }
+            setSyncMode("create");
+            setShowSync(true);
+          }}
+          onJoin={() => {
+            if (drawMode && !room.role) {
+              message("Save or close your drawing before joining a room.");
+              return;
+            }
+            setSyncMode("join");
+            setShowSync(true);
+          }}
+          onImport={() => void load()}
+          onOpenLibrary={() =>
+            void task("Loading library", async () => {
+              setLibrary(await invoke<SavedReviewEntry[]>("list_reviews"));
+            })
+          }
+          onOpenReview={(entry) => void load(entry.path, 0, entry.id)}
+          onManageSquad={() => {
+            setSyncMode("");
+            setShowSync(true);
+          }}
+        />
       ) : (
         <section className="workspace">
           <div className="stage">
@@ -1477,7 +1529,7 @@ function App() {
           onClose={() => setCoachBrief(undefined)}
         />
       )}
-      {showSync && <SyncModal room={room} onClose={()=>setShowSync(false)} />}
+      {showSync && <SyncModal room={room} initialMode={syncMode} onClose={()=>{setShowSync(false);setSyncMode("");}} />}
       {room.transfers.items.size>0 && <TransferDock room={room} canAddPov={!!src&&povs.length<3} onAddPov={(file)=>void task("Adding POV",()=>addPov(file))} onMessage={message} />}
       {board && <MapBoard ink={review.mapInk} saveInk={src?async(key,strokes)=>{
         if(locked.current)throw Error("Wait for the current task to finish.");

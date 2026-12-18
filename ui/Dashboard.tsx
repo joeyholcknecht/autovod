@@ -382,7 +382,29 @@ export function Dashboard({
     <div className="shade">
       <div className="dashboard" role="dialog" aria-label="Coaching dashboard">
         <div className="bar">
-          <h2 className="grow">Coaching dashboard</h2>
+          <h2 className="grow">Match Intel</h2>
+          <div className="dash-segmented" role="group" aria-label="Session pool">
+            <button
+              type="button"
+              className={type === "match" ? "active" : ""}
+              onClick={() => {
+                setType("match");
+                resetFilters();
+              }}
+            >
+              Official Matches
+            </button>
+            <button
+              type="button"
+              className={type === "scrim" ? "active" : ""}
+              onClick={() => {
+                setType("scrim");
+                resetFilters();
+              }}
+            >
+              Scrims
+            </button>
+          </div>
           <button disabled={!maps.length} onClick={exportCsv}>
             Export CSV
           </button>
@@ -390,7 +412,7 @@ export function Dashboard({
             Export JSON
           </button>
           <button disabled={!selected} onClick={copy}>
-            {copied || "Copy practice plan"}
+            {copied || "Copy Brief"}
           </button>
           <button onClick={close}>Close</button>
         </div>
@@ -547,10 +569,14 @@ export function Dashboard({
           </p>
         ) : (
           <>
-            <div className="bar">
+            <div className="dash-meta-strip">
               <b className="grow">
-                {label} · {type === "match" ? "Matches" : "Scrims"} ·{" "}
-                {maps.length} maps · {dateRange}
+                {label} · {type === "match" ? "Official Matches" : "Scrims"} ·{" "}
+                {included.length} VOD{included.length === 1 ? "" : "s"} ·{" "}
+                {maps.length} map{maps.length === 1 ? "" : "s"} · {dateRange}
+                {excludeDuplicates && duplicates.duplicateIds.size > 0
+                  ? ` · ${duplicates.duplicateIds.size} duplicate excluded`
+                  : ""}
               </b>
               {included.length > 1 && tab === "overview" && (
                 <select
@@ -575,12 +601,12 @@ export function Dashboard({
               {(
                 [
                   ["overview", "Overview"],
-                  ["matchups", `Matchups (${matchups.length})`],
-                  ["players", "Players"],
-                  ["veto", `Map Veto (${veto.length})`],
+                  ["matchups", `Scouting (${matchups.length})`],
+                  ["players", "Roster Cards"],
+                  ["veto", `Veto Pool (${veto.length})`],
                   [
                     "priorities",
-                    `Priorities (${prioritiesResult.priorities.length})`,
+                    `Practice Focus (${prioritiesResult.priorities.length})`,
                   ],
                 ] as [DashTab, string][]
               ).map(([id, text]) => (
@@ -714,7 +740,7 @@ export function Dashboard({
               ))}
 
             {tab === "matchups" && (
-              <div className="intel-list">
+              <div className="intel-grid">
                 {matchups.map((m) => (
                   <div className="intel-card" key={m.opponent}>
                     <div className="bar">
@@ -851,60 +877,92 @@ export function Dashboard({
             )}
 
             {tab === "veto" && (
-              <div className="intel-list">
+              <div className="intel-grid">
                 {!veto.length ? (
                   <p>No recognized map chapters in the current filter.</p>
                 ) : (
-                  veto.map((v) => (
-                    <div className="intel-card" key={v.key}>
-                      <div className="bar">
-                        <b className="grow">
-                          {v.arena} · {v.mode}
-                        </b>
-                        <span
-                          className={`intel-badge ${
-                            v.decision === "Pick"
-                              ? "veto-pick"
-                              : v.decision === "Ban"
-                                ? "veto-ban"
-                                : v.decision.startsWith("Abstain")
-                                  ? "tier-insufficient"
-                                  : "tier-moderate"
-                          }`}
-                        >
-                          {v.decision}
-                        </span>
-                      </div>
-                      <div className="intel-stats">
-                        <span>
-                          Record: <b>{v.wins}–{v.losses}</b> ({v.decided}/
-                          {v.played} decided)
-                        </span>
-                        <span>Win rate: {pct(v.winRate)}</span>
-                        <span>Dates: {v.dateRange}</span>
-                        <span>
-                          Coverage:{" "}
-                          {confidence({
-                            readable: v.readable,
-                            expected: v.expected,
-                          })}{" "}
-                          ({v.readable}/{v.expected})
-                        </span>
-                        <span>Confidence: {v.tier}</span>
-                      </div>
-                      <p>{v.reason}</p>
-                      <div className="intel-links">
-                        {v.links.map((lk, i) => (
-                          <button
-                            key={i}
-                            onClick={() => openLink(lk.sessionId, lk.t)}
+                  veto.map((v) => {
+                    const displayDecision =
+                      v.decision === "Pick"
+                        ? "Auto-Pick"
+                        : v.decision === "Neutral"
+                          ? "Coin-Flip"
+                          : v.decision === "Abstain (Low sample)"
+                            ? "Insufficient Tape"
+                            : v.decision === "Abstain (Low confidence)"
+                              ? "Low HUD Coverage"
+                              : v.decision;
+                    const meterClass =
+                      v.decision === "Ban"
+                        ? "is-ban"
+                        : v.decision === "Neutral"
+                          ? "is-neutral"
+                          : v.decision.startsWith("Abstain")
+                            ? "is-abstain"
+                            : "";
+                    return (
+                      <div className="intel-card" key={v.key}>
+                        <div className="bar">
+                          <b className="grow">
+                            {v.arena} · {v.mode}
+                          </b>
+                          <span
+                            className={`intel-badge ${
+                              v.decision === "Pick"
+                                ? "veto-pick"
+                                : v.decision === "Ban"
+                                  ? "veto-ban"
+                                  : v.decision.startsWith("Abstain")
+                                    ? "tier-insufficient"
+                                    : "tier-moderate"
+                            }`}
                           >
-                            <code>{stamp(lk.t)}</code> {lk.detail}
-                          </button>
-                        ))}
+                            {displayDecision}
+                          </span>
+                        </div>
+                        <div className="intel-record">
+                          <strong>
+                            {v.wins}–{v.losses}
+                          </strong>
+                          <span>
+                            {pct(v.winRate)} · {v.decided}/{v.played} decided
+                          </span>
+                        </div>
+                        <div className={`intel-meter ${meterClass}`}>
+                          <i
+                            style={{
+                              width:
+                                (v.winRate == null ? 0 : Math.round(v.winRate * 100)) +
+                                "%",
+                            }}
+                          />
+                        </div>
+                        <div className="intel-stats">
+                          <span>{v.dateRange}</span>
+                          <span>
+                            HUD coverage:{" "}
+                            {confidence({
+                              readable: v.readable,
+                              expected: v.expected,
+                            })}{" "}
+                            ({v.readable}/{v.expected})
+                          </span>
+                          <span>Confidence: {v.tier}</span>
+                        </div>
+                        <p>{v.reason}</p>
+                        <div className="intel-links">
+                          {v.links.map((lk, i) => (
+                            <button
+                              key={i}
+                              onClick={() => openLink(lk.sessionId, lk.t)}
+                            >
+                              <code>{stamp(lk.t)}</code> {lk.detail}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             )}
@@ -965,11 +1023,8 @@ export function Dashboard({
             )}
 
             <p>
-              Detection confidence measures readable score, minimap or roster
-              samples in the event windows. Even 100% coverage can include
-              misreads. Scrims and matches, and your team vs opponent data, are
-              always kept separate. Low-sample recommendations abstain instead
-              of guessing.
+              Detection confidence is readable sample coverage. Scrims, matches,
+              and opponent data stay separate.
             </p>
           </>
         )}

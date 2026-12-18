@@ -8,9 +8,11 @@ import { TransferSettings } from "./TransferPanel";
 
 export function SyncModal({
   room: r,
+  initialMode,
   onClose,
 }: {
   room: Room;
+  initialMode?: "" | "create" | "join";
   onClose: () => void;
 }) {
   const [name, setName] = useState(r.profile.name),
@@ -23,7 +25,7 @@ export function SyncModal({
     [notice, setNotice] = useState("");
   const running = !!r.role;
   const [mode, setMode] = useState<"" | "create" | "join">(
-    r.role === "member" ? "join" : r.role ? "create" : "",
+    r.role === "member" ? "join" : r.role ? "create" : (initialMode ?? ""),
   );
   const [route, setRoute] = useState("internet");
   const automatic = parseLobby(code);
