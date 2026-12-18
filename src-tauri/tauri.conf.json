@@ -1,0 +1,43 @@
+{
+  "productName": "autovod",
+  "identifier": "app.autovod.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "autovod",
+        "width": 1160,
+        "height": 760,
+        "minWidth": 800,
+        "minHeight": 560
+      }
+    ],
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      },
+      "capabilities": [
+        {
+          "identifier": "review",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "dialog:allow-open",
+            "dialog:allow-save",
+            "dialog:allow-confirm"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "resources": ["bin/ffmpeg", "bin/ffprobe", "bin/FFmpeg-LICENSE.txt"],
+    "icon": ["icons/icon.ico", "icons/icon.icns", "icons/128x128.png"]
+  }
+}

@@ -1,0 +1,56 @@
+name: Desktop verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: npm ci
+      - run: npm run media
+      - run: npm test
+      - run: npm run build
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Check Windows desktop on synthetic footage
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/desktop.cjs
+      - name: Build portable Windows archive
+        if: runner.os == 'Windows'
+        run: npm run portable
+      - name: Keep a manually requested Windows test build
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: autovod-windows-x64
+          path: |
+            release/autovod-*-windows-x64.zip
+            release/autovod-*-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build experimental macOS app
+        if: runner.os == 'macOS'
+        run: npm run package -- --bundles app
