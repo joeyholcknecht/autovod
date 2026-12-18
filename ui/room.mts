@@ -3,6 +3,9 @@ import {
   Hub,
   PROTOCOL,
   Transfers,
+  type MainInfo,
+  type Need,
+  type Prepared,
   type PeerId,
   type PeerInfo,
   type Store,
@@ -35,6 +38,18 @@ export function withTeam(p: Profile, team: Team): Profile {
 // v0.12 devices accept only AV12 invites. The invite format is unchanged in v0.13 so
 // mixed rooms keep playback, notes and drawings. Newer features are negotiated in-room.
 export const INVITE = "AV12";
+/** Reads the recording length an invite was made for, or undefined if invalid. */
+export function inviteDuration(code: string) {
+  const [version, duration, offer] = code.trim().split(".");
+  if (
+    (version !== "AV12" && version !== "AV13") ||
+    !offer ||
+    !Number.isFinite(+duration) ||
+    +duration <= 0
+  )
+    return;
+  return +duration;
+}
 const SLOTS: PeerId[] = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"];
 
 export class Room {
@@ -61,6 +76,20 @@ export class Room {
     t: 0,
   });
   duration = () => 0;
+  /** Organizer: lets members without the recording stream or download it. */
+  shareMain = false;
+  mainPath = (): string | undefined => undefined;
+  capture = (): MediaStream | undefined => undefined;
+  private prepared?: Promise<Prepared>;
+  /** Member without the recording: chosen mode, invite length and progress. */
+  need?: Need;
+  fallback = 0;
+  folder?: string;
+  main?: MainInfo;
+  stream?: MediaStream;
+  last?: Extract<SyncMessage, { type: "state" }> & { at: number };
+  onMainReady = (_path: string) => {};
+  private delivered = false;
   constructor(store: Store) {
     this.transfers = new Transfers(
       {
@@ -71,7 +100,102 @@ export class Room {
       },
       store,
     );
-    this.transfers.changed = () => this.changed();
+    this.transfers.changed = () => {
+      this.checkMain();
+      this.changed();
+    };
+    this.transfers.onOffer = (i) => {
+      const m = this.main;
+      if (
+        this.role === "member" &&
+        this.need === "download" &&
+        this.folder &&
+        i.peer === "p0" &&
+        m?.sha256 === i.sha256
+      )
+        void this.transfers.accept(i.id, this.folder);
+    };
+  }
+  private checkMain() {
+    const m = this.main;
+    if (!m?.sha256 || this.delivered || this.need !== "download") return;
+    const done = this.transfers
+      .list()
+      .find(
+        (i) =>
+          i.dir === "in" &&
+          i.sha256 === m.sha256 &&
+          (i.state === "done" || i.state === "have") &&
+          i.path,
+      );
+    if (!done) return;
+    this.delivered = true;
+    this.onMainReady(done.path!);
+  }
+  /** Member: the downloaded recording is open locally, so stop the live stream. */
+  mainReady() {
+    this.need = undefined;
+    this.stream = undefined;
+    this.fallback = 0;
+    this.advertise();
+  }
+  setShareMain(on: boolean) {
+    this.shareMain = on;
+    if (on && !this.transfers.enabled) this.setTransfers(true);
+    else this.changed();
+  }
+  private wantsMain = new Set<PeerSync>();
+  /** Offers the main recording once the member's binary channel is ready. */
+  private async offerMain(p: PeerSync) {
+    const id = this.ids.get(p);
+    if (!id || !this.wantsMain.has(p) || !this.prepared || !this.capable(id))
+      return;
+    this.wantsMain.delete(p);
+    const prep = await this.prepared;
+    const open = this.transfers
+      .list()
+      .some(
+        (i) =>
+          i.dir === "out" &&
+          i.peer === id &&
+          i.sha256 === prep.sha256 &&
+          !["failed", "cancelled", "declined"].includes(i.state),
+      );
+    if (!open) await this.transfers.offer(id, prep);
+  }
+  private async serveMain(p: PeerSync, need: Need) {
+    const id = this.ids.get(p);
+    const path = this.mainPath();
+    if (!this.shareMain || !path || !id) {
+      this.transmit(p, { type: "main", stream: false, download: false });
+      return;
+    }
+    try {
+      this.prepared ??= this.transfers.store.prepare(path).then((x) => {
+        this.transfers.track(x.token);
+        return x;
+      });
+      const prep = await this.prepared;
+      const media = this.capture();
+      this.transmit(p, {
+        type: "main",
+        stream: !!media,
+        download: true,
+        name: prep.name,
+        size: prep.size,
+        sha256: prep.sha256,
+      });
+      if (media && !p.streaming) {
+        const offer = await p.startStream(media);
+        if (offer) this.transmit(p, { type: "sdp", desc: offer });
+      }
+      if (need !== "download") return;
+      this.wantsMain.add(p);
+      await this.offerMain(p);
+    } catch (e) {
+      this.prepared = undefined;
+      this.fail(e);
+    }
   }
   get team() {
     return this.profile.teams.find((t) => t.id === this.profile.selected);
@@ -153,6 +277,7 @@ export class Room {
           type: "caps",
           v: PROTOCOL,
           transfer: this.transfers.enabled,
+          ...(this.need ? { need: this.need } : {}),
         });
     this.changed();
   }
@@ -232,8 +357,22 @@ export class Room {
         p.openFiles();
         if (!m.transfer && id) this.deliver(this.hub.drop(id));
         this.presence();
+        if (m.need) void this.serveMain(p, m.need);
+        else {
+          this.wantsMain.delete(p);
+          if (p.streaming)
+            void p
+              .stopStream()
+              .then((desc) => desc && this.transmit(p, { type: "sdp", desc }));
+        }
         return;
       }
+      if (m.type === "sdp") {
+        if (m.desc.type === "answer")
+          p.applyRemote(m.desc).catch((e) => this.fail(e));
+        return;
+      }
+      if (m.type === "main") return;
       if (!this.peers.get(p)) return;
       if (m.type === "xfer") {
         const id = this.ids.get(p);
@@ -249,6 +388,25 @@ export class Room {
         return;
       }
       if (m.type === "xfer") return this.transfers.control(m);
+      if (m.type === "main") {
+        this.main = m;
+        if (!m.stream && !m.download)
+          this.fail(
+            "The organizer is not sharing this recording. Open your own copy to join.",
+          );
+        this.checkMain();
+        this.changed();
+        return;
+      }
+      if (m.type === "sdp") {
+        if (m.desc.type === "offer")
+          void p
+            .applyRemote(m.desc)
+            .then((desc) => desc && this.transmit(p, { type: "sdp", desc }))
+            .catch((e) => this.fail(e));
+        return;
+      }
+      if (m.type === "state") this.last = { ...m, at: performance.now() };
       if (m.type === "room") {
         this.online = m.online;
         this.roster = m.peers ?? [];
@@ -282,12 +440,24 @@ export class Room {
         if (status === "Connected") {
           this.peers.set(p, "");
           if (this.role === "member") {
-            this.transmit(p, { type: "hello", name: this.profile.name });
-            this.transmit(p, {
-              type: "caps",
-              v: PROTOCOL,
-              transfer: this.transfers.enabled,
-            });
+            const greet = () => {
+              this.transmit(p, { type: "hello", name: this.profile.name });
+              this.transmit(p, {
+                type: "caps",
+                v: PROTOCOL,
+                transfer: this.transfers.enabled,
+                ...(this.need ? { need: this.need } : {}),
+              });
+            };
+            greet();
+            // Repeat the greeting if the organizer has not answered. Both messages are
+            // idempotent, and a v0.12 organizer still answers the first with the roster.
+            let tries = 0;
+            const retry = setInterval(() => {
+              if (!this.peers.has(p) || this.online.length || ++tries > 5)
+                clearInterval(retry);
+              else greet();
+            }, 3000);
           }
         } else {
           const id = this.ids.get(p);
@@ -307,7 +477,15 @@ export class Room {
       (m) => this.inbound(p, m),
     );
     p.onBinary = (b) => this.binary(p, b);
-    p.onFiles = () => this.presence();
+    p.onFiles = () => {
+      this.presence();
+      void this.offerMain(p).catch((e) => this.fail(e));
+    };
+    p.onTrack = (stream) => {
+      if (this.role !== "member" || !this.need) return;
+      this.stream = stream;
+      this.changed();
+    };
     this.pending = p;
     return p;
   }
@@ -326,7 +504,11 @@ export class Room {
     }
     this.changed();
   }
-  async join(code: string) {
+  /**
+   * Joins with the same local recording, or without it by choosing to stream or
+   * download it from the organizer (`folder` is required for downloads).
+   */
+  async join(code: string, need?: Need, folder?: string) {
     const [version, duration, offer] = code.trim().split(".");
     if (
       this.role ||
@@ -335,9 +517,26 @@ export class Room {
       !Number.isFinite(+duration)
     )
       throw Error("Paste a new room invite.");
-    if (Math.abs(+duration - this.duration()) > 1)
-      throw Error("Different video length. Open the same recording.");
-    const p = this.make();
+    if (need) {
+      if (need === "download" && !folder)
+        throw Error("Choose a folder for the recording.");
+      this.need = need;
+      this.folder = folder;
+      this.fallback = +duration;
+      this.delivered = false;
+      if (need === "download") this.transfers.enabled = true;
+    } else if (Math.abs(+duration - this.duration()) > 1)
+      throw Error(
+        "Different video length. Open the same recording, or stream or download it instead.",
+      );
+    let p: PeerSync;
+    try {
+      p = this.make();
+    } catch (e) {
+      this.need = undefined;
+      this.fallback = 0;
+      throw e;
+    }
     this.role = "member";
     this.changed();
     try {
@@ -376,6 +575,9 @@ export class Room {
     this.roster = [];
     this.self = undefined;
     this.role = undefined;
+    this.need = this.folder = this.main = this.stream = this.last = undefined;
+    this.fallback = 0;
+    this.prepared = undefined;
     for (const p of peers) p.close();
     this.changed();
   }

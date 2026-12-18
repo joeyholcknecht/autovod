@@ -45,7 +45,7 @@ Launch with npm.cmd run desktop. Check the generated ZIP and checksum under rele
 
 ## v0.13 status · 18 December 2026
 
-Implemented opt-in recording transfer and POV alignment on the existing rooms. See GUIDE.md for behavior, privacy and storage, and the local DESKTOP.md entry for measurements. Remaining gaps: no transfers across rooms or without the organizer, no TURN, no measurement over two physical networks yet, no UI automation of the native file and folder pickers, audio alignment depends on shared game audio and has not been measured on independently labeled real POV pairs.
+Implemented opt-in recording transfer, POV alignment and joining without the recording (live stream via an in-room renegotiated video track, or download of the main recording with automatic switch-over) on the existing rooms. The team panel starts with Create a review / Join a review. See GUIDE.md for behavior, privacy and storage, and the local DESKTOP.md entry for measurements. The main video element now uses crossOrigin="anonymous" so the organizer can capture it for streaming; the asset protocol returns a matching CORS header, but this needs the Windows desktop check. Members repeat their hello and capability messages every 3 s until the organizer answers, after early messages were seen to go missing in loopback tests. Remaining gaps: stream quality and organizer load with several viewers are unmeasured on real hardware, no transfers across rooms or without the organizer, no TURN, no measurement over two physical networks yet, no UI automation of the native file and folder pickers, audio alignment depends on shared game audio and has not been measured on independently labeled real POV pairs.
 
 ## Claude prompt · v0.13
 

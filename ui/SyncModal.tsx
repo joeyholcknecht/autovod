@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Room, withTeam } from "./room.mts";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Room, inviteDuration, withTeam } from "./room.mts";
 import { roster } from "./sync.mts";
 import { TransferSettings } from "./TransferPanel";
 
@@ -19,6 +20,30 @@ export function SyncModal({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const running = !!r.role;
+  const [mode, setMode] = useState<"" | "create" | "join">(
+    r.role === "member" ? "join" : r.role ? "create" : "",
+  );
+  const length = inviteDuration(code);
+  const haveCopy =
+    !!length && !!r.duration() && Math.abs(length - r.duration()) <= 1;
+  const clock = (n: number) =>
+    `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, "0")}`;
+  const nameField = (
+    <label>
+      Your display name
+      <input
+        placeholder="Gamertag"
+        maxLength={40}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+    </label>
+  );
+  const joinAs = (need?: "stream" | "download", folder?: string) =>
+    run(async () => {
+      r.save(profile());
+      await r.join(code, need, folder);
+    });
   const run = async (fn: () => void | Promise<void>) => {
     setBusy(true);
     setNotice("");
@@ -72,198 +97,285 @@ export function SyncModal({
           <span className="grow" />
           <button onClick={onClose}>Close</button>
         </div>
-        <div className="sync-cols">
-          <section className="sync-card">
-            {running ? (
-              <>
-                <small>
-                  {r.role === "organizer" ? "ROOM ORGANIZER" : "TEAM MEMBER"}
-                </small>
-                <h2>
-                  {r.role === "member" && !r.peers.size
-                    ? "Joining…"
-                    : r.team?.name}
-                </h2>
-                <strong>{r.online.length} online</strong>
-                {r.online.map((n, i) => (
-                  <span key={i} className="team-online">
-                    ● {n}
-                  </span>
-                ))}
-                {!!r.online.length && (
-                  <>
-                    <small>SAVED ROSTER</small>
-                    <div>
-                      {r.team?.roster.join(" · ") || "No players listed"}
-                    </div>
-                  </>
-                )}
-                <p>
-                  Everyone can control playback, share new notes and draw on the
-                  video. Closing this panel keeps you connected.
-                </p>
-                <button
-                  onClick={() => {
-                    r.close();
-                    onClose();
-                  }}
-                >
-                  {r.role === "organizer" ? "End room" : "Leave room"}
-                </button>
-              </>
-            ) : (
-              <>
-                <small>LOCAL PROFILE</small>
-                <label>
-                  Your display name
-                  <input
-                    placeholder="Gamertag"
-                    maxLength={40}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <select
-                  aria-label="Workspace"
-                  value={id}
-                  onChange={(e) => {
-                    const t = r.profile.teams.find(
-                      (x) => x.id === e.target.value,
-                    );
-                    setId(t?.id || "");
-                    setTeam(t?.name || "");
-                    setMembers(t?.roster.join("\n") || "");
-                    setNotice("");
-                  }}
-                >
-                  {r.profile.teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                  <option value="">＋ New workspace</option>
-                </select>
-                <input
-                  aria-label="Team name"
-                  placeholder="Team name"
-                  maxLength={40}
-                  value={team}
-                  onChange={(e) => setTeam(e.target.value)}
-                />
-                <label>
-                  Roster · one player per line
-                  <textarea
-                    rows={5}
-                    placeholder="Player names"
-                    value={members}
-                    onChange={(e) => setMembers(e.target.value)}
-                  />
-                </label>
-                <button disabled={busy} onClick={() => run(save)}>
-                  Save workspace
-                </button>
-              </>
-            )}
+        {!running && mode === "" && (
+          <section className="sync-card sync-start">
+            {nameField}
+            <div className="sync-choices">
+              <button
+                className="sync-choice"
+                disabled={!r.duration() || busy}
+                onClick={() => setMode("create")}
+              >
+                <strong>Create a review</strong>
+                <span>
+                  {r.duration()
+                    ? "Use the recording open now and invite teammates one at a time."
+                    : "Open the recording you want to review first."}
+                </span>
+              </button>
+              <button
+                className="sync-choice"
+                disabled={busy}
+                onClick={() => setMode("join")}
+              >
+                <strong>Join a review</strong>
+                <span>
+                  Paste an invite. No copy of the recording? Stream it or
+                  download it from the organizer.
+                </span>
+              </button>
+            </div>
           </section>
-          <section className="sync-card">
-            {r.role !== "member" && (
+        )}
+        {!running && mode === "join" && (
+          <section className="sync-card sync-start">
+            <button className="sync-back" onClick={() => setMode("")}>
+              ← Back
+            </button>
+            <small>JOIN A REVIEW</small>
+            {nameField}
+            <textarea
+              placeholder="Paste organizer’s invite code"
+              rows={3}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+            {!code.trim() ? (
+              <p>Ask the organizer for a private invite code.</p>
+            ) : !length ? (
+              <p>That doesn’t look like a room invite.</p>
+            ) : haveCopy ? (
               <>
-                <small>INVITE A TEAMMATE</small>
                 <p>
-                  Open the same recording. Send one private invite per person.
-                  Paste their reply here before inviting the next person.
+                  You have this recording open. Everyone keeps full quality.
                 </p>
-                {!r.pending && (
-                  <button
-                    disabled={busy || r.peers.size >= 7 || !r.duration()}
-                    className="primary"
-                    onClick={() =>
-                      run(async () => {
-                        if (!running) save();
-                        setNotice("");
-                        setReply("");
-                        await r.offer();
-                      })
-                    }
-                  >
-                    Create invite code
-                  </button>
-                )}
-                {r.invite && (
-                  <>
-                    {codes(r.invite, "invite code")}
-                    <textarea
-                      rows={2}
-                      placeholder="Paste teammate’s join code"
-                      value={reply}
-                      onChange={(e) => setReply(e.target.value)}
-                    />
-                    <button
-                      className="primary"
-                      disabled={!reply.trim() || busy}
-                      onClick={() =>
-                        run(async () => {
-                          await r.connect(reply);
-                          setNotice("Connecting…");
-                        })
-                      }
-                    >
-                      Connect teammate
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-            {!running && (
-              <>
-                <small>JOIN A ROOM</small>
-                <textarea
-                  placeholder="Paste organizer’s invite code"
-                  rows={3}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                />
                 <button
-                  disabled={busy || !code.trim() || !r.duration()}
-                  onClick={() =>
-                    run(async () => {
-                      r.save(profile());
-                      await r.join(code);
-                    })
-                  }
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => joinAs()}
                 >
                   Generate join code
                 </button>
               </>
-            )}
-            {r.answer && (
+            ) : (
               <>
-                <small>RETURN THIS CODE TO THE ORGANIZER</small>
-                {codes(r.answer, "join code")}
-              </>
-            )}
-            {r.pending && (
-              <button
-                onClick={() => {
-                  r.cancel();
-                  setNotice("");
-                }}
-              >
-                Cancel invitation
-              </button>
-            )}
-            {r.role === "member" && !r.pending && (
-              <>
-                <small>CONNECTED</small>
                 <p>
-                  The team roster is stored locally. Return to the film room to
-                  review together.
+                  The organizer’s recording ({clock(length)}) isn’t open here.
+                  Open your own copy of the same recording, or choose how to
+                  watch:
                 </p>
+                <div className="sync-choices">
+                  <button
+                    className="sync-choice"
+                    disabled={busy}
+                    onClick={() => joinAs("stream")}
+                  >
+                    <strong>Stream · no download</strong>
+                    <span>
+                      Starts in seconds. Compressed video that follows the
+                      organizer’s player. No clips or analysis.
+                    </span>
+                  </button>
+                  <button
+                    className="sync-choice"
+                    disabled={busy}
+                    onClick={async () => {
+                      const folder = await open({
+                        directory: true,
+                        title: "Save the recording to…",
+                      });
+                      if (typeof folder === "string")
+                        await joinAs("download", folder);
+                    }}
+                  >
+                    <strong>Download · best quality</strong>
+                    <span>
+                      Watch the stream while the full file downloads and is
+                      verified, then switch to it automatically. Needs free
+                      space for the whole recording.
+                    </span>
+                  </button>
+                </div>
               </>
             )}
-            {!r.duration() && <p>Import a video to start or join a room.</p>}
           </section>
-        </div>
+        )}
+        {(running || mode === "create") && (
+          <div className="sync-cols">
+            <section className="sync-card">
+              {running ? (
+                <>
+                  <small>
+                    {r.role === "organizer" ? "ROOM ORGANIZER" : "TEAM MEMBER"}
+                  </small>
+                  <h2>
+                    {r.role === "member" && !r.peers.size
+                      ? "Joining…"
+                      : r.team?.name}
+                  </h2>
+                  <strong>{r.online.length} online</strong>
+                  {r.online.map((n, i) => (
+                    <span key={i} className="team-online">
+                      ● {n}
+                    </span>
+                  ))}
+                  {!!r.online.length && (
+                    <>
+                      <small>SAVED ROSTER</small>
+                      <div>
+                        {r.team?.roster.join(" · ") || "No players listed"}
+                      </div>
+                    </>
+                  )}
+                  <p>
+                    Everyone can control playback, share new notes and draw on
+                    the video. Closing this panel keeps you connected.
+                  </p>
+                  <button
+                    onClick={() => {
+                      r.close();
+                      onClose();
+                    }}
+                  >
+                    {r.role === "organizer" ? "End room" : "Leave room"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button className="sync-back" onClick={() => setMode("")}>
+                    ← Back
+                  </button>
+                  <small>LOCAL PROFILE</small>
+                  {nameField}
+                  <select
+                    aria-label="Workspace"
+                    value={id}
+                    onChange={(e) => {
+                      const t = r.profile.teams.find(
+                        (x) => x.id === e.target.value,
+                      );
+                      setId(t?.id || "");
+                      setTeam(t?.name || "");
+                      setMembers(t?.roster.join("\n") || "");
+                      setNotice("");
+                    }}
+                  >
+                    {r.profile.teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                    <option value="">＋ New workspace</option>
+                  </select>
+                  <input
+                    aria-label="Team name"
+                    placeholder="Team name"
+                    maxLength={40}
+                    value={team}
+                    onChange={(e) => setTeam(e.target.value)}
+                  />
+                  <label>
+                    Roster · one player per line
+                    <textarea
+                      rows={5}
+                      placeholder="Player names"
+                      value={members}
+                      onChange={(e) => setMembers(e.target.value)}
+                    />
+                  </label>
+                  <button disabled={busy} onClick={() => run(save)}>
+                    Save workspace
+                  </button>
+                </>
+              )}
+            </section>
+            <section className="sync-card">
+              {r.role !== "member" && (
+                <>
+                  <small>INVITE A TEAMMATE</small>
+                  <p>
+                    Open the same recording. Send one private invite per person.
+                    Paste their reply here before inviting the next person.
+                  </p>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={r.shareMain}
+                      onChange={(e) => r.setShareMain(e.target.checked)}
+                    />
+                    Let teammates without this recording stream it or download
+                    it from me
+                  </label>
+                  {!r.pending && (
+                    <button
+                      disabled={busy || r.peers.size >= 7 || !r.duration()}
+                      className="primary"
+                      onClick={() =>
+                        run(async () => {
+                          if (!running) save();
+                          setNotice("");
+                          setReply("");
+                          await r.offer();
+                        })
+                      }
+                    >
+                      Create invite code
+                    </button>
+                  )}
+                  {r.invite && (
+                    <>
+                      {codes(r.invite, "invite code")}
+                      <textarea
+                        rows={2}
+                        placeholder="Paste teammate’s join code"
+                        value={reply}
+                        onChange={(e) => setReply(e.target.value)}
+                      />
+                      <button
+                        className="primary"
+                        disabled={!reply.trim() || busy}
+                        onClick={() =>
+                          run(async () => {
+                            await r.connect(reply);
+                            setNotice("Connecting…");
+                          })
+                        }
+                      >
+                        Connect teammate
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {r.answer && (
+                <>
+                  <small>RETURN THIS CODE TO THE ORGANIZER</small>
+                  {codes(r.answer, "join code")}
+                </>
+              )}
+              {r.pending && (
+                <button
+                  onClick={() => {
+                    r.cancel();
+                    setNotice("");
+                  }}
+                >
+                  Cancel invitation
+                </button>
+              )}
+              {r.role === "member" && !r.pending && (
+                <>
+                  <small>CONNECTED</small>
+                  <p>
+                    The team roster is stored locally. Return to the film room
+                    to review together.
+                  </p>
+                </>
+              )}
+              {!r.duration() && <p>Import a video to start a room.</p>}
+            </section>
+          </div>
+        )}
         {running && <TransferSettings room={r} />}
         {r.error ? (
           <div role="alert">{r.error}</div>

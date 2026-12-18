@@ -1,5 +1,7 @@
 import type { DrawingStroke } from "./Telestrator";
 import {
+  parseMain,
+  type MainInfo,
   parseCaps,
   parsePeers,
   parseXfer,
@@ -29,7 +31,9 @@ export type SyncMessage =
   | { type: "hello"; name: string }
   | { type: "room"; team: Team; online: string[]; peers?: PeerInfo[] }
   | Caps
-  | Xfer;
+  | Xfer
+  | MainInfo
+  | { type: "sdp"; desc: RTCSessionDescriptionInit };
 
 export function encodeSignal(desc: RTCSessionDescriptionInit) {
   return btoa(JSON.stringify(desc));
@@ -106,6 +110,17 @@ export function parseSyncMessage(raw: string): SyncMessage | undefined {
       };
     }
     if (m.type === "caps") return parseCaps(m);
+    if (m.type === "main") return parseMain(m);
+    if (m.type === "sdp") {
+      const { type, sdp } = m.desc ?? {};
+      if (
+        ["offer", "answer"].includes(type) &&
+        typeof sdp === "string" &&
+        sdp.startsWith("v=0")
+      )
+        return { type: "sdp", desc: { type, sdp } };
+      return;
+    }
     if (m.type === "xfer") return parseXfer(m);
     if (m.type === "state" && time(m.t) && typeof m.playing === "boolean")
       return { type: "state", t: m.t, playing: m.playing };
@@ -175,6 +190,8 @@ export class PeerSync {
   fc?: RTCDataChannel;
   onBinary = (_b: Uint8Array) => {};
   onFiles = () => {};
+  onTrack = (_s: MediaStream) => {};
+  private senders: RTCRtpSender[] = [];
 
   constructor(
     onStatus: (s: string) => void,
@@ -186,14 +203,26 @@ export class PeerSync {
     const wire = (ch: RTCDataChannel) => {
       if (ch.label === FILE_CHANNEL) return this.wireFile(ch);
       this.dc = ch;
-      ch.onopen = () => onStatus("Connected");
+      // The joining side can send as soon as its channel opens, so a message can
+      // arrive here before this side's own open event. Report the connection first
+      // so early hello and capability messages are not dropped.
+      let opened = false;
+      const open = () => {
+        if (opened) return;
+        opened = true;
+        onStatus("Connected");
+      };
+      ch.onopen = open;
       ch.onclose = () => onStatus("Disconnected");
       ch.onmessage = (e) => {
+        open();
         const msg = parseSyncMessage(String(e.data));
         if (msg) onMessage(msg);
       };
     };
     this.pc.ondatachannel = (e) => wire(e.channel);
+    this.pc.ontrack = (e) =>
+      this.onTrack(e.streams[0] ?? new MediaStream([e.track]));
     this.pc.onconnectionstatechange = () => {
       if (
         this.pc.connectionState === "failed" ||
@@ -287,6 +316,56 @@ export class PeerSync {
     } finally {
       this.draining = false;
     }
+  }
+
+  /**
+   * Adds the organizer's playback as a live stream and returns a renegotiation offer.
+   * Tuned for game footage: keeps resolution, lets frame rate drop under load.
+   */
+  async startStream(stream: MediaStream, maxBitrate = 8_000_000) {
+    if (this.senders.length) return;
+    for (const track of stream.getTracks()) {
+      if (track.kind === "video" && "contentHint" in track)
+        track.contentHint = "detail";
+      const sender = this.pc.addTrack(track, stream);
+      this.senders.push(sender);
+      if (track.kind !== "video") continue;
+      const p = sender.getParameters();
+      const h = track.getSettings().height ?? 1080;
+      p.encodings = [
+        {
+          ...(p.encodings?.[0] ?? {}),
+          maxBitrate,
+          maxFramerate: 60,
+          scaleResolutionDownBy: Math.max(1, h / 1080),
+        },
+      ];
+      (
+        p as RTCRtpSendParameters & { degradationPreference?: string }
+      ).degradationPreference = "maintain-resolution";
+      await sender.setParameters(p).catch(() => {});
+    }
+    return this.renegotiate();
+  }
+  async stopStream() {
+    if (!this.senders.length) return;
+    for (const s of this.senders.splice(0)) this.pc.removeTrack(s);
+    return this.renegotiate();
+  }
+  get streaming() {
+    return this.senders.length > 0;
+  }
+  private async renegotiate() {
+    const offer = await this.pc.createOffer();
+    await this.pc.setLocalDescription(offer);
+    return this.pc.localDescription!.toJSON() as RTCSessionDescriptionInit;
+  }
+  /** Applies an in-room renegotiation. Returns an answer when given an offer. */
+  async applyRemote(desc: RTCSessionDescriptionInit) {
+    await this.pc.setRemoteDescription(desc);
+    if (desc.type !== "offer") return;
+    await this.pc.setLocalDescription(await this.pc.createAnswer());
+    return this.pc.localDescription!.toJSON() as RTCSessionDescriptionInit;
   }
 
   async createInvite(): Promise<string> {

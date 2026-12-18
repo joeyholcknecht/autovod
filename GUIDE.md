@@ -2,12 +2,23 @@
 
 ## Team workspaces
 
-1. Open **Teams · Live sync**, enter a display name and choose **New workspace**. Add a team name and up to 32 roster names separated by lines or commas. **Save workspace** stores the selected team in this device's WebView profile. Select a saved team to edit it before starting a room.
-2. Open the same local recording on each device. v0.12 and v0.13 devices can share a room for playback, notes and drawings. The app checks approximate duration only. Confirm it is the same cut. A roster entry is a display label, not an authenticated identity or an access restriction.
-3. The organizer chooses **Create invite code**. Send that code privately to one trusted teammate. They enter a display name, paste the invite and choose **Generate join code**. Return the reply to the organizer for **Connect teammate**. Wait for the online count to increase and repeat for each additional person. Codes are single-use connection details, never permanent passwords. Keep codes and screenshots of them private.
+Open **Teams · Live sync**, enter a display name, then choose **Create a review** or **Join a review**.
+
+1. To create, open the recording first, choose **Create a review** and **New workspace**. Add a team name and up to 32 roster names separated by lines or commas. **Save workspace** stores the selected team in this device's WebView profile. Select a saved team to edit it before starting a room.
+2. Teammates with their own copy open the same recording. Teammates without it can stream or download it instead (see below). v0.12 and v0.13 devices can share a room for playback, notes and drawings. The app checks approximate duration only. Confirm it is the same cut. A roster entry is a display label, not an authenticated identity or an access restriction.
+3. The organizer chooses **Create invite code**. Send that code privately to one trusted teammate. They choose **Join a review**, paste the invite and choose **Generate join code**. Return the reply to the organizer for **Connect teammate**. Wait for the online count to increase and repeat for each additional person. Codes are single-use connection details, never permanent passwords. Keep codes and screenshots of them private.
 4. The organizer shares the selected roster with participants. The received team snapshot is saved locally and refreshed on reconnection. Edits made offline on another device do not merge. Close the panel to review together. Play, pause or seek from any participant. The organizer must stay online.
 5. Add a note from **Notes**, or pause and use **D · Draw** on the video. Everyone connected receives new notes and live drawing previews. **Save drawing** keeps a copy on each connected device. New annotations are stored with that recording's SQLite review. Old notes are not broadcast to late joiners. Deletion is local. Tactical board ink stays local. Annotations are recording-specific and remain visible when switching teams on the same device.
 6. **Leave room** disconnects a participant. **End room** disconnects everyone. Changing files also disconnects the device. A direct WebRTC route is required. Google STUN helps establish connectivity. There is no TURN relay. If a code stalls, cancel it and try a fresh exchange. Different networks, autoplay policies and restrictive firewalls can affect connection and playback. No account or video upload is required.
+
+## Join without the recording
+
+Before creating the invite, the organizer can tick **Let teammates without this recording stream it or download it from me**. This turns on recording transfers for the organizer. When a teammate pastes an invite and the matching recording is not open on their device, they choose:
+
+- **Stream · no download.** The organizer's player is sent as a live video stream, like a video call. It starts within seconds and saves nothing. It is compressed (up to 8 Mbps, at most 1080p, keeping resolution and dropping frames on a slow link), follows the organizer's player, and offers Play, Pause and ±10 s for the whole room. Notes, drawings, clips and analysis need the recording itself.
+- **Download · best quality.** The viewer picks a folder. The full recording downloads with the checks described under Recording transfers, while the stream plays meanwhile. Once verified, it opens automatically at the room's current time and the stream stops. If the folder already holds an identical copy, it opens right away.
+
+If the organizer has not ticked the option, the teammate is told to open their own copy. Each stream is encoded separately, so each streaming teammate adds upload and CPU load on the organizer's PC. A v0.12 organizer cannot stream or send the recording.
 
 ## Recording transfers
 

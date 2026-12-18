@@ -40,6 +40,7 @@ import { ClipModal } from "./ClipModal";
 import { Room } from "./room.mts";
 import { nativeStore } from "./transferStore.mts";
 import { TransferDock } from "./TransferPanel";
+import { LiveView } from "./LiveView";
 import {
   addPoint,
   clockGuess,
@@ -122,6 +123,8 @@ function App() {
   const [layout,setLayout] = useState("original");
   const [burnCaptions, setBurnCaptions] = useState(false);
   const [room]=useState(()=>new Room(nativeStore));
+  const captured=useRef<{id:string;stream:MediaStream}|undefined>(undefined);
+  const [readyMain,setReadyMain]=useState<string>();
   const [,refreshRoom]=useState(0);
   const [ink,setInk]=useState<Extract<SyncMessage,{type:"draw"}>>();
   const [inbox,setInbox]=useState<SyncMessage[]>([]);
@@ -148,7 +151,23 @@ function App() {
   const d = src?.d ?? 1,
     rows = tab === "notes" ? [] : review[tab];
   room.changed=()=>{refreshRoom(n=>n+1);if(!room.role){setInk(undefined);expected.current=undefined;}};
-  room.duration=()=>src?.d??0;
+  room.duration=()=>src?.d||room.fallback;
+  room.mainPath=()=>src?.path;
+  room.capture=()=>{
+    const v=player.current as (HTMLVideoElement&{captureStream?:()=>MediaStream})|null;
+    if(!v?.captureStream)return;
+    try{
+      if(captured.current?.id!==src?.id)captured.current={id:src!.id,stream:v.captureStream()};
+      return captured.current?.stream;
+    }catch{return;}
+  };
+  room.onMainReady=setReadyMain;
+  useEffect(()=>{
+    if(!readyMain||busy||locked.current)return;
+    const l=room.last,t=l?l.t+(l.playing?(performance.now()-l.at)/1000:0):0;
+    setReadyMain(undefined);
+    void load(readyMain,Math.max(0,t),undefined,true).then(()=>{room.mainReady();message("Full-quality recording opened. You can now clip, draw and analyze.");});
+  },[readyMain,busy]);
   room.state=()=>({type:"state",playing:!!player.current&&!player.current.paused,t:player.current?.currentTime??0});
   function broadcastPlayback(){
     const state=room.state(),target=expected.current;
@@ -197,7 +216,7 @@ function App() {
       setBusy("");
     }
   }
-  function load(path?: string, at=0, savedId?:string) {
+  function load(path?: string, at=0, savedId?:string, keepRoom=false) {
     return task("Opening", async () => {
       const file = path ?? (await open({ filters }));
       if (!file) return;
@@ -205,7 +224,7 @@ function App() {
         "inspect",
         { path: file, savedId },
       );
-      room.close();setInbox([]);setDrawMode(false);setStrokes([]);setDrawNote("");
+      if(!keepRoom)room.close();setInbox([]);setDrawMode(false);setStrokes([]);setDrawNote("");
       player.current?.pause();
       if(id===src?.id && player.current) {
         player.current.currentTime=at;
@@ -583,7 +602,9 @@ function App() {
           ＋ Import video
         </button>
       </header>
-      {!src ? (
+      {!src && room.role==="member" && room.need ? (
+        <LiveView room={room} />
+      ) : !src ? (
         <section className="empty">
           <article>
             <small>LOCAL REVIEW &nbsp; / &nbsp; 01</small>
@@ -647,6 +668,7 @@ function App() {
                     pendingSeek.current=0;
                   }}
                   ref={player}
+                  crossOrigin="anonymous"
                   controls
                   src={convertFileSrc(src.path)}
                   onPlay={() => {

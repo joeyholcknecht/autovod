@@ -19,7 +19,7 @@ A coach wants to see how a team entered the fourth Hardpoint hill. Finding that 
 
 ## Live Sync
 
-**New in v0.13** · Send a teammate your POV recording through the room, with consent on both ends and SHA-256 checks on every chunk. Line up POVs from game audio or recording clocks, see how certain the match is and correct drift. [Share recordings](GUIDE.md#recording-transfers) · [Align POVs](GUIDE.md#align-povs) · [Release roadmap and handoff](ROADMAP.md)
+**New in v0.13** · Join a review without the recording: stream it from the organizer instantly, or download it in full quality while you watch. Send a teammate your POV recording through the room, with consent on both ends and SHA-256 checks on every chunk. Line up POVs from game audio or recording clocks, see how certain the match is and correct drift. [Join without the recording](GUIDE.md#join-without-the-recording) · [Share recordings](GUIDE.md#recording-transfers) · [Align POVs](GUIDE.md#align-povs) · [Release roadmap and handoff](ROADMAP.md)
 
 v0.12 added named team workspaces and rosters. Several teammates can connect and everyone gets playback controls. No account is required. [Set up a team room](GUIDE.md#team-workspaces)
 
@@ -29,7 +29,7 @@ In this v0.11 recording, the host pauses at the doorway and circles the angle. W
 
 [Open the Live Sync video in 1080p](https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/live-sync.mp4) · [View the WebRTC implementation](ui/sync.mts)
 
-Each person opens the same recording locally. Under **Teams · Live sync**, save a team, then exchange a separate invite and join code with each teammate. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play and seek. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device unless someone turns on **recording transfers** and sends one. Rooms with v0.12 devices keep working for playback, notes and drawings.
+Under **Teams · Live sync**, choose **Create a review** or **Join a review**. Each person opens the same recording locally, or a teammate without it streams or downloads it from the organizer. Save a team, then exchange a separate invite and join code with each teammate. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play and seek. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device unless someone turns on **recording transfers** and sends one. Rooms with v0.12 devices keep working for playback, notes and drawings.
 
 For **multi-POV review**, use **+ POV** to compare up to four local video angles in one window. **Sync** on a POV matches game audio against the main video, reads recording timestamps, or takes a manual offset, and can correct clock drift. Alignments are saved with the review.
 

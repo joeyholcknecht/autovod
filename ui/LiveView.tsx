@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import type { Room } from "./room.mts";
+import { describe, formatBytes } from "./transfer.mts";
+
+const clock = (s: number) =>
+  [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s) % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+
+/** Shown to a member who joined without the recording: live stream plus download progress. */
+export function LiveView({ room: r }: { room: Room }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const v = ref.current;
+    if (v && v.srcObject !== (r.stream ?? null)) {
+      v.srcObject = r.stream ?? null;
+      void v.play().catch(() => {});
+    }
+  });
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(id);
+  }, []);
+  const d = r.fallback || r.duration();
+  const now = () => {
+    const l = r.last;
+    if (!l) return 0;
+    return Math.max(
+      0,
+      Math.min(d, l.t + (l.playing ? (performance.now() - l.at) / 1000 : 0)),
+    );
+  };
+  const control = (playing: boolean, t = now()) => {
+    const state = {
+      type: "state" as const,
+      playing,
+      t: Math.max(0, Math.min(d, t)),
+    };
+    r.last = { ...state, at: performance.now() };
+    r.send(state);
+    r.changed();
+  };
+  const m = r.main;
+  const item = m?.sha256
+    ? r.transfers.list().find((i) => i.dir === "in" && i.sha256 === m.sha256)
+    : undefined;
+  const playing = !!r.last?.playing;
+  const waiting = !r.stream && !(m && !m.stream);
+  return (
+    <section className="empty live-view">
+      <article>
+        <small>
+          LIVE FROM {r.nameOf("p0").toUpperCase()} &nbsp; / &nbsp;{" "}
+          {r.need === "download" ? "DOWNLOADING" : "STREAMING"}
+        </small>
+        <div className="live-frame">
+          <video ref={ref} autoPlay playsInline muted={muted} />
+          {waiting && (
+            <p className="live-wait">Waiting for the organizer's stream…</p>
+          )}
+          {m && !m.stream && (
+            <p className="live-wait">
+              {r.need === "download"
+                ? "The organizer's device cannot stream. The recording opens here when the download finishes."
+                : "The organizer's device cannot stream this recording. Leave and choose Download instead."}
+            </p>
+          )}
+        </div>
+        <div className="bar">
+          <button className="primary" onClick={() => control(!playing)}>
+            {playing ? "Pause" : "Play"}
+          </button>
+          <button onClick={() => control(playing, now() - 10)}>−10s</button>
+          <button onClick={() => control(playing, now() + 10)}>+10s</button>
+          <code>
+            {clock(now())} / {clock(d)}
+          </code>
+          <span className="grow" />
+          <button onClick={() => setMuted(!muted)}>
+            {muted ? "Unmute" : "Mute"}
+          </button>
+        </div>
+        {r.need === "download" && (
+          <div className="live-download">
+            {item ? (
+              <>
+                <strong>
+                  {item.name} · {formatBytes(item.size)} · {describe(item)}
+                </strong>
+                <progress max={item.chunks} value={item.next} />
+              </>
+            ) : (
+              <span>
+                {m?.size
+                  ? `Preparing ${formatBytes(m.size)} download…`
+                  : "Asking the organizer for the recording…"}
+              </span>
+            )}
+          </div>
+        )}
+        <p>
+          Play, pause and skip control the whole room. The stream is compressed
+          and follows the organizer's player.{" "}
+          {r.need === "download"
+            ? "When the download is verified, autovod opens the full-quality file at the same moment."
+            : "Choose Download next time for full quality, clips and analysis."}
+        </p>
+      </article>
+    </section>
+  );
+}

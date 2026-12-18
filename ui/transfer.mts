@@ -89,7 +89,52 @@ export type Xfer =
     };
 type DOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type Body = DOmit<Xfer, "type" | "id" | "to" | "from">;
-export type Caps = { type: "caps"; v: number; transfer: boolean; you?: PeerId };
+export type Need = "stream" | "download";
+export type Caps = {
+  type: "caps";
+  v: number;
+  transfer: boolean;
+  you?: PeerId;
+  /** A member without the main recording asks to stream or download it. */
+  need?: Need;
+};
+/** Organizer's answer about the main recording for members without it. */
+export type MainInfo = {
+  type: "main";
+  stream: boolean;
+  download: boolean;
+  name?: string;
+  size?: number;
+  sha256?: string;
+};
+export function parseMain(m: any): MainInfo | undefined {
+  if (
+    m?.type !== "main" ||
+    typeof m.stream !== "boolean" ||
+    typeof m.download !== "boolean"
+  )
+    return;
+  if (!m.download) return { type: "main", stream: m.stream, download: false };
+  const name = sanitizeName(m.name);
+  if (
+    !name ||
+    name !== m.name ||
+    !count(m.size) ||
+    m.size < 1 ||
+    m.size > MAX_SIZE ||
+    !sha(m.sha256)
+  )
+    return;
+  return {
+    type: "main",
+    stream: m.stream,
+    download: true,
+    name,
+    size: m.size,
+    sha256: m.sha256,
+  };
+}
+
 export type PeerInfo = { id: PeerId; name: string; transfer: boolean };
 
 /** Timers that never keep a test process alive. */
@@ -149,7 +194,15 @@ export function parseCaps(m: any): Caps | undefined {
   )
     return;
   if (m.you !== undefined && !peerId(m.you)) return;
-  return { type: "caps", v: m.v, transfer: m.transfer, you: m.you };
+  if (m.need !== undefined && m.need !== "stream" && m.need !== "download")
+    return;
+  return {
+    type: "caps",
+    v: m.v,
+    transfer: m.transfer,
+    you: m.you,
+    ...(m.need ? { need: m.need } : {}),
+  };
 }
 export function parsePeers(x: unknown): PeerInfo[] | undefined {
   if (!Array.isArray(x) || x.length > 8) return;
@@ -478,6 +531,8 @@ export class Transfers {
   items = new Map<string, Item>();
   limit = new RateLimit(0);
   changed = () => {};
+  /** Called for each new incoming offer, after validation and rate limits. */
+  onOffer = (_i: Item) => {};
   private sent = new Map<string, number>();
   private acked = new Map<string, number>();
   private wake = new Map<string, () => void>();
@@ -730,6 +785,7 @@ export class Transfers {
     };
     this.items.set(m.id, i);
     this.changed();
+    this.onOffer(i);
     later(() => {
       if (i.state === "offered") {
         this.send(i, { op: "decline", reason: "expired" });

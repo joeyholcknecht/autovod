@@ -13,6 +13,7 @@ import {
   describe as describeItem,
 } from "../ui/transfer.mts";
 import { parseSyncMessage } from "../ui/sync.mts";
+import { inviteDuration } from "../ui/room.mts";
 import {
   addPoint,
   clockGuess,
@@ -541,6 +542,98 @@ test("POV alignment: drift, uncertainty, differing lengths and legacy offsets", 
     clockGuess(
       { created: 1, modified: 0, duration: 1 },
       { created: 90000, modified: 0, duration: 1 },
+    ),
+    undefined,
+  );
+});
+
+test("joining without the recording: invites, needs, main info and renegotiation", () => {
+  assert.equal(inviteDuration("AV12.2541.eyJ0eXBlIjoib2ZmZXIifQ=="), 2541);
+  assert.equal(inviteDuration("AV13.10.abc"), 10);
+  for (const bad of ["", "AV11.10.abc", "AV12.x.abc", "AV12.10", "AV12.-5.abc"])
+    assert.equal(inviteDuration(bad), undefined, bad);
+  assert.deepEqual(
+    parseSyncMessage(
+      '{"type":"caps","v":13,"transfer":true,"need":"download"}',
+    ),
+    {
+      type: "caps",
+      v: 13,
+      transfer: true,
+      you: undefined,
+      need: "download",
+    },
+  );
+  assert.equal(
+    parseSyncMessage('{"type":"caps","v":13,"transfer":true,"need":"files"}'),
+    undefined,
+  );
+  const sha = "d".repeat(64);
+  assert.deepEqual(
+    parseSyncMessage(
+      JSON.stringify({
+        type: "main",
+        stream: true,
+        download: true,
+        name: "Match.mp4",
+        size: 5,
+        sha256: sha,
+      }),
+    ),
+    {
+      type: "main",
+      stream: true,
+      download: true,
+      name: "Match.mp4",
+      size: 5,
+      sha256: sha,
+    },
+  );
+  assert.deepEqual(
+    parseSyncMessage('{"type":"main","stream":false,"download":false}'),
+    { type: "main", stream: false, download: false },
+  );
+  assert.equal(
+    parseSyncMessage(
+      JSON.stringify({
+        type: "main",
+        stream: true,
+        download: true,
+        name: "D:\\vods\\Match.mp4",
+        size: 5,
+        sha256: sha,
+      }),
+    ),
+    undefined,
+    "no paths",
+  );
+  assert.equal(
+    parseSyncMessage(
+      JSON.stringify({
+        type: "main",
+        stream: true,
+        download: true,
+        name: "Match.mp4",
+        size: 5,
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseSyncMessage(
+      JSON.stringify({ type: "sdp", desc: { type: "offer", sdp: "v=0\r\n" } }),
+    ).desc.type,
+    "offer",
+  );
+  assert.equal(
+    parseSyncMessage(
+      JSON.stringify({ type: "sdp", desc: { type: "rollback", sdp: "v=0" } }),
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseSyncMessage(
+      JSON.stringify({ type: "sdp", desc: { type: "offer", sdp: "x" } }),
     ),
     undefined,
   );

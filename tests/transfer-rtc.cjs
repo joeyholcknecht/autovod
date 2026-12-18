@@ -77,7 +77,20 @@ async function main() {
   };
   const O = await open("Org");
   await O.evaluate(() => t.team("Org"));
-  async function connect(member) {
+  const side = (p) =>
+    p.evaluate(() => {
+      const list = [...t.room.peers.keys(), t.room.pending].filter(Boolean);
+      return (
+        list
+          .map(
+            (x) =>
+              `${x.pc.connectionState}/${x.pc.iceConnectionState}/dc:${x.dc?.readyState}/fc:${x.fc?.readyState}/stream:${x.streaming}`,
+          )
+          .join(",") + ` online=${t.room.online.length} err=${t.room.error}`
+      );
+    });
+  // One retry, as a user would with a fresh code, if this machine's loopback ICE stalls.
+  async function connect(member, attempt = 1) {
     const invite = await O.evaluate(
       async () => (await t.room.offer(), t.room.invite),
     );
@@ -87,12 +100,31 @@ async function main() {
       invite,
     );
     await O.evaluate((a) => t.room.connect(a), answer);
-    await wait(
-      member,
-      () => t.room.peers.size === 1 && t.room.online.length > 1,
-      null,
-      "member online " + (await member.evaluate(() => t.room.profile.name)),
-    );
+    try {
+      await wait(
+        member,
+        () => t.room.peers.size === 1 && t.room.online.length > 1,
+        null,
+        "member online",
+        attempt === 1 ? 15000 : 30000,
+      );
+    } catch (e) {
+      if (attempt > 1) throw e;
+      log(
+        "member trace " +
+          (await member.evaluate(() => t.trace.slice(-8).join(" | "))),
+      );
+      log(
+        "organizer trace " +
+          (await O.evaluate(() => t.trace.slice(-8).join(" | "))),
+      );
+      log(
+        `connection attempt stalled (organizer ${await side(O)}; member ${await side(member)}); retrying with a fresh code`,
+      );
+      await O.evaluate(() => t.room.cancel());
+      await member.evaluate(() => t.room.close());
+      return connect(member, 2);
+    }
   }
   const A = await open("Alpha"),
     B = await open("Bravo");
@@ -432,6 +464,112 @@ async function main() {
     () => t.received.some((m) => m.type === "state" && m.t === 42),
     null,
     "legacy playback",
+  );
+
+  // 6. Joining without the recording: stream only.
+  const shaMain = await O.evaluate(() =>
+    t.share("/o/Main VOD.mp4", 12 * 1024 * 1024),
+  );
+  const D = await open("Delta");
+  await D.evaluate(() => t.noFile());
+  async function joinWithout(member, need, folder) {
+    const invite = await O.evaluate(
+      async () => (await t.room.offer(), t.room.invite),
+    );
+    const answer = await member.evaluate(
+      async ([c, need, folder]) => (
+        await t.room.join(c, need, folder),
+        t.room.answer
+      ),
+      [invite, need, folder],
+    );
+    await O.evaluate((a) => t.room.connect(a), answer);
+    await wait(
+      member,
+      () => t.room.peers.size === 1,
+      null,
+      "joined without file",
+    );
+  }
+  await joinWithout(D, "stream");
+  try {
+    await wait(D, () => !!t.room.stream, null, "live stream arrives", 20000);
+  } catch (e) {
+    log(`stream missing: organizer ${await side(O)}; viewer ${await side(D)}`);
+    log(
+      "organizer trace " +
+        (await O.evaluate(() => t.trace.slice(-25).join(" | "))),
+    );
+    log(
+      "viewer trace " +
+        (await D.evaluate(() => t.trace.slice(-25).join(" | "))),
+    );
+    log(
+      "viewer dc " +
+        (await D.evaluate(() => {
+          const p = [...t.room.peers.keys()][0];
+          p.dc.send(JSON.stringify({ type: "hello", name: "Probe" }));
+          return `buffered=${p.dc.bufferedAmount} id=${p.dc.id} label=${p.dc.label} sctp=${p.pc.sctp?.state} max=${p.pc.sctp?.maxMessageSize}`;
+        })),
+    );
+    await new Promise((r) => setTimeout(r, 2000));
+    log(
+      "organizer after probe " +
+        (await O.evaluate(
+          () =>
+            t.trace.slice(-3).join(" | ") +
+            " | dcs " +
+            [...t.room.peers.keys()]
+              .map(
+                (p) => `${p.dc.id}:${p.dc.readyState}:${p.dc.bufferedAmount}`,
+              )
+              .join(","),
+        )),
+    );
+    throw e;
+  }
+  const width = await D.evaluate(() => t.frames());
+  assert.ok(width > 0, "stream renders frames, width " + width);
+  assert.equal(
+    await D.evaluate(() => t.items().length),
+    0,
+    "streaming downloads nothing",
+  );
+  await D.evaluate(() => t.room.send({ type: "state", playing: true, t: 33 }));
+  await wait(
+    A,
+    () => t.received.some((m) => m.type === "state" && m.t === 33),
+    null,
+    "stream viewer controls room",
+  );
+  log(`stream viewer received ${width}px video`);
+
+  // 7. Joining without the recording: download, watching the stream meanwhile.
+  const E = await open("Echo");
+  await E.evaluate(() => t.noFile());
+  await joinWithout(E, "download", "/vods");
+  await wait(
+    E,
+    () => t.ready.length === 1,
+    null,
+    "main recording delivered",
+    120000,
+  );
+  assert.equal(await E.evaluate(() => t.ready[0]), "/vods/Main VOD.mp4");
+  assert.equal(
+    await E.evaluate(() => t.digest("/vods", "Main VOD.mp4")),
+    shaMain,
+  );
+  assert.equal(
+    await E.evaluate(() => t.room.need),
+    undefined,
+    "switched to the local file",
+  );
+  await wait(
+    O,
+    () => [...t.room.peers.keys()].filter((p) => p.streaming).length === 1,
+    null,
+    "organizer stops streaming to Echo",
   );
 
   await browser.close();

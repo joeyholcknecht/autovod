@@ -1799,3 +1799,18 @@ details[open] > summary {
 .pov-evidence.high {color:#bcfa57}
 .pov-evidence.medium {color:#f2d16b}
 .pov-evidence.low,.pov-evidence.clock {color:#ffad9b}
+.sync-modal .check {display:flex;gap:8px;align-items:center}
+.sync-modal .check input {width:auto}
+.sync-start {display:grid;gap:12px}
+.sync-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.sync-choice {display:grid;gap:6px;text-align:left;padding:16px;border-radius:8px;min-height:96px;align-content:start}
+.sync-choice strong {font-size:16px;color:#eef3f9}
+.sync-choice span {color:#aebdce;line-height:1.45;font-size:13px}
+.sync-choice:disabled strong {color:#7d8a99}
+.sync-back {justify-self:start}
+.live-view article {width:min(1100px,94vw);display:grid;gap:12px}
+.live-frame {position:relative;background:#05080b;border-radius:8px;overflow:hidden;aspect-ratio:16/9}
+.live-frame video {width:100%;height:100%;object-fit:contain;display:block}
+.live-wait {position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:#dfe7f1;margin:0}
+.live-download {display:grid;gap:6px}
+.live-download progress {width:100%;height:8px}

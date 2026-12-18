@@ -54,6 +54,7 @@ async function launch(i) {
 }
 async function pair(a, b, n) {
   await click(a, "Create invite code");
+  await click(b, "Join a review");
   const inv = await a.getByLabel("invite code", { exact: true }).inputValue();
   await b.getByPlaceholder(/Paste organizer/).fill(inv);
   await click(b, "Generate join code");
@@ -81,6 +82,7 @@ async function main() {
   const a = await launch(0),
     b = await launch(1),
     c = await launch(2);
+  await click(a, "Create a review");
   await a.getByPlaceholder("Team name").fill("Northside");
   await a.getByPlaceholder("Player names").fill("Alex\nJordan\nSam\nTaylor");
   await click(a, "Save workspace");
@@ -132,6 +134,7 @@ async function main() {
   await c.getByText("Notes · 1").waitFor();
   await c.locator(".draw-chip").waitFor();
   await openRoom(c);
+  await click(c, "Create a review");
   assert.equal(await c.getByPlaceholder("Team name").inputValue(), "Northside");
   assert.match(await c.getByPlaceholder("Player names").inputValue(), /Taylor/);
   console.log(
