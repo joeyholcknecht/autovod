@@ -1776,3 +1776,26 @@ details[open] > summary {
 .sync-card small,.sync-modal .team-online {color:#bcfa57}
 .sync-modal [role=alert]{color:#ffad9b}
 .telestrator.draw-active canvas{touch-action:none}
+
+/* v0.13 transfers and POV alignment */
+.transfer-card {margin-top:12px}
+.transfer-card .check,.transfer-targets .check {display:flex;gap:8px;align-items:center}
+.transfer-card .check input {width:auto}
+.transfer-targets {display:flex;flex-wrap:wrap;gap:6px 16px}
+.transfer-dock {position:fixed;right:16px;bottom:16px;z-index:40;width:min(440px,92vw);max-height:46vh;overflow:auto;background:#141a22;border:1px solid #2c3746;border-radius:8px;box-shadow:0 8px 28px #0008;padding:8px;display:grid;gap:6px}
+.transfer-dock .bar {gap:6px}
+.transfer-row {display:flex;gap:6px;align-items:center;padding:6px;border-top:1px solid #222c38}
+.transfer-row .grow {display:grid;gap:3px;min-width:0}
+.transfer-row strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.transfer-row small {color:#aebdce}
+.transfer-row progress {width:100%;height:6px}
+.transfer-row.failed small,.transfer-row.declined small {color:#ffad9b}
+.transfer-row.done small,.transfer-row.have small {color:#bcfa57}
+.pov-tile {position:relative}
+.pov-gap {position:absolute;inset:0 0 34px 0;display:grid;place-content:center;gap:4px;text-align:center;background:#0b0f14d9;color:#dfe7f1;pointer-events:none}
+.pov-gap small {color:#aebdce}
+.pov-tools {flex-wrap:wrap}
+.pov-evidence {font-style:normal;color:#aebdce;margin-left:6px}
+.pov-evidence.high {color:#bcfa57}
+.pov-evidence.medium {color:#f2d16b}
+.pov-evidence.low,.pov-evidence.clock {color:#ffad9b}

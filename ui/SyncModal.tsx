@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Room, withTeam } from "./room.mts";
 import { roster } from "./sync.mts";
+import { TransferSettings } from "./TransferPanel";
 
 export function SyncModal({
   room: r,
@@ -263,6 +264,7 @@ export function SyncModal({
             {!r.duration() && <p>Import a video to start or join a room.</p>}
           </section>
         </div>
+        {running && <TransferSettings room={r} />}
         {r.error ? (
           <div role="alert">{r.error}</div>
         ) : notice && !r.peers.size ? (
@@ -270,8 +272,8 @@ export function SyncModal({
         ) : null}
         <small>
           Up to 8 people · No account · WebRTC uses Google STUN. Codes include
-          network information. Only connect with trusted people. Your video
-          stays local.
+          network information. Only connect with trusted people. Videos stay
+          local unless you turn on transfers and send one.
         </small>
       </div>
     </div>

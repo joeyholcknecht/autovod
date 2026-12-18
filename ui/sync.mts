@@ -1,4 +1,12 @@
 import type { DrawingStroke } from "./Telestrator";
+import {
+  parseCaps,
+  parsePeers,
+  parseXfer,
+  type Caps,
+  type PeerInfo,
+  type Xfer,
+} from "./transfer.mts";
 
 export type SyncComment = {
   t: number;
@@ -19,7 +27,9 @@ export type SyncMessage =
     }
   | { type: "comment"; comment: SyncComment }
   | { type: "hello"; name: string }
-  | { type: "room"; team: Team; online: string[] };
+  | { type: "room"; team: Team; online: string[]; peers?: PeerInfo[] }
+  | Caps
+  | Xfer;
 
 export function encodeSignal(desc: RTCSessionDescriptionInit) {
   return btoa(JSON.stringify(desc));
@@ -86,12 +96,17 @@ export function parseSyncMessage(raw: string): SyncMessage | undefined {
     const m = JSON.parse(raw);
     if (m.type === "hello" && label(m.name))
       return { type: "hello", name: m.name };
-    if (m.type === "room" && validTeam(m.team) && names(m.online))
+    if (m.type === "room" && validTeam(m.team) && names(m.online)) {
+      const peers = m.peers === undefined ? undefined : parsePeers(m.peers);
       return {
         type: "room",
         team: { id: m.team.id, name: m.team.name, roster: m.team.roster },
         online: m.online,
+        ...(peers ? { peers } : {}),
       };
+    }
+    if (m.type === "caps") return parseCaps(m);
+    if (m.type === "xfer") return parseXfer(m);
     if (m.type === "state" && time(m.t) && typeof m.playing === "boolean")
       return { type: "state", t: m.t, playing: m.playing };
     if (
@@ -151,9 +166,15 @@ function waitIce(pc: RTCPeerConnection): Promise<void> {
   });
 }
 
+export const FILE_CHANNEL = "autovod-file";
+const HIGH = 256 * 1024;
+
 export class PeerSync {
   pc: RTCPeerConnection;
   dc?: RTCDataChannel;
+  fc?: RTCDataChannel;
+  onBinary = (_b: Uint8Array) => {};
+  onFiles = () => {};
 
   constructor(
     onStatus: (s: string) => void,
@@ -163,6 +184,7 @@ export class PeerSync {
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
     const wire = (ch: RTCDataChannel) => {
+      if (ch.label === FILE_CHANNEL) return this.wireFile(ch);
       this.dc = ch;
       ch.onopen = () => onStatus("Connected");
       ch.onclose = () => onStatus("Disconnected");
@@ -184,6 +206,88 @@ export class PeerSync {
   }
 
   private wireChannel: (ch: RTCDataChannel) => void;
+
+  private wireFile(ch: RTCDataChannel) {
+    if (this.fc && this.fc !== ch) return ch.close();
+    this.fc = ch;
+    ch.binaryType = "arraybuffer";
+    ch.bufferedAmountLowThreshold = HIGH / 4;
+    ch.onmessage = (e) => {
+      if (e.data instanceof ArrayBuffer) this.onBinary(new Uint8Array(e.data));
+    };
+    ch.onopen = () => this.onFiles();
+    ch.onclose = () => {
+      if (this.fc === ch) this.fc = undefined;
+      this.onFiles();
+    };
+  }
+  /** Opens the separate binary channel once both sides report v0.13 support. */
+  openFiles() {
+    if (!this.fc && this.pc.connectionState !== "closed")
+      this.wireFile(
+        // Browsers that support data channel priority send playback and notes first.
+        this.pc.createDataChannel(FILE_CHANNEL, {
+          ordered: true,
+          priority: "very-low",
+        } as RTCDataChannelInit),
+      );
+  }
+  get filesReady() {
+    return this.fc?.readyState === "open";
+  }
+  private outbox: {
+    bytes: Uint8Array;
+    done: () => void;
+    fail: (e: Error) => void;
+  }[] = [];
+  private draining = false;
+  /**
+   * Queues one frame. Frames leave in order and only when the channel has buffer
+   * room, so control messages on the other channel stay responsive.
+   */
+  sendFrame(bytes: Uint8Array): Promise<void> {
+    if (this.fc?.readyState !== "open")
+      return Promise.reject(Error("Transfer channel closed"));
+    return new Promise((done, fail) => {
+      this.outbox.push({ bytes, done, fail });
+      void this.drain();
+    });
+  }
+  private async drain() {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.outbox.length) {
+        const ch = this.fc;
+        if (ch?.readyState !== "open") {
+          for (const f of this.outbox.splice(0))
+            f.fail(Error("Transfer channel closed"));
+          return;
+        }
+        if (ch.bufferedAmount > HIGH) {
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              ch.removeEventListener("bufferedamountlow", done);
+              ch.removeEventListener("close", done);
+              resolve();
+            };
+            ch.addEventListener("bufferedamountlow", done);
+            ch.addEventListener("close", done);
+          });
+          continue;
+        }
+        const f = this.outbox.shift()!;
+        try {
+          ch.send(f.bytes as Uint8Array<ArrayBuffer>);
+          f.done();
+        } catch (e) {
+          f.fail(e as Error);
+        }
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
 
   async createInvite(): Promise<string> {
     this.wireChannel(this.pc.createDataChannel("autovod-sync"));
@@ -218,6 +322,7 @@ export class PeerSync {
   }
 
   close() {
+    this.fc?.close();
     this.dc?.close();
     this.pc.close();
   }

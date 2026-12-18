@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod align;
 mod analysis;
 mod downloads;
 mod maps;
 mod players;
+mod transfer;
 use analysis::{command, Segment};
 use rusqlite::Connection;
 use std::{
@@ -23,7 +25,9 @@ fn db(app: &AppHandle) -> Res<Connection> {
     let dir = app.path().app_data_dir().map_err(err)?;
     std::fs::create_dir_all(&dir).map_err(err)?;
     let db = Connection::open(dir.join("review.sqlite")).map_err(err)?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS review(id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS review(id TEXT PRIMARY KEY, data TEXT NOT NULL);\n         CREATE TABLE IF NOT EXISTS media_hash(id TEXT PRIMARY KEY, size INTEGER NOT NULL, sha256 TEXT NOT NULL);",
+    )
         .map_err(err)?;
     Ok(db)
 }
@@ -921,6 +925,7 @@ async fn ask_coach(
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(transfer::Transfers::default())
         .invoke_handler(tauri::generate_handler![
             downloads::download_vod,
             downloads::save_download_scan,
@@ -938,7 +943,17 @@ fn main() {
             hwaccels,
             analyze,
             control,
-            export
+            export,
+            transfer::transfer_prepare,
+            transfer::transfer_frame,
+            transfer::transfer_release,
+            transfer::transfer_check,
+            transfer::transfer_open,
+            transfer::transfer_write,
+            transfer::transfer_finish,
+            transfer::transfer_abort,
+            align::align_audio,
+            align::media_clock
         ])
         .run(tauri::generate_context!())
         .expect("Desktop initialization failed");

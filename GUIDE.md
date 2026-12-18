@@ -3,12 +3,35 @@
 ## Team workspaces
 
 1. Open **Teams · Live sync**, enter a display name and choose **New workspace**. Add a team name and up to 32 roster names separated by lines or commas. **Save workspace** stores the selected team in this device's WebView profile. Select a saved team to edit it before starting a room.
-2. Open the same local recording in v0.12 on each device. The app checks approximate duration only. Confirm it is the same cut. A roster entry is a display label, not an authenticated identity or an access restriction.
+2. Open the same local recording on each device. v0.12 and v0.13 devices can share a room for playback, notes and drawings. The app checks approximate duration only. Confirm it is the same cut. A roster entry is a display label, not an authenticated identity or an access restriction.
 3. The organizer chooses **Create invite code**. Send that code privately to one trusted teammate. They enter a display name, paste the invite and choose **Generate join code**. Return the reply to the organizer for **Connect teammate**. Wait for the online count to increase and repeat for each additional person. Codes are single-use connection details, never permanent passwords. Keep codes and screenshots of them private.
 4. The organizer shares the selected roster with participants. The received team snapshot is saved locally and refreshed on reconnection. Edits made offline on another device do not merge. Close the panel to review together. Play, pause or seek from any participant. The organizer must stay online.
 5. Add a note from **Notes**, or pause and use **D · Draw** on the video. Everyone connected receives new notes and live drawing previews. **Save drawing** keeps a copy on each connected device. New annotations are stored with that recording's SQLite review. Old notes are not broadcast to late joiners. Deletion is local. Tactical board ink stays local. Annotations are recording-specific and remain visible when switching teams on the same device.
 6. **Leave room** disconnects a participant. **End room** disconnects everyone. Changing files also disconnects the device. A direct WebRTC route is required. Google STUN helps establish connectivity. There is no TURN relay. If a code stalls, cancel it and try a fresh exchange. Different networks, autoplay policies and restrictive firewalls can affect connection and playback. No account or video upload is required.
 
+## Recording transfers
+
+Transfers are optional and off by default. They let a teammate send you their POV recording through an existing room, so you can open it beside the main video.
+
+1. Start or join a room as above. In **Teams · Live sync**, tick **Allow sending and receiving recordings in this room** on each device that should take part. A device that leaves this off, and any v0.12 device, never receives offers. If the organizer runs v0.12, the room stays playback-only.
+2. To send, tick one or more teammates, choose **Send a recording…** and pick one video file (MP4, MOV, WebM, MKV or M4V). autovod computes its SHA-256 checksum, then asks you to confirm. Folders cannot be sent.
+3. The recipient sees the offer in the **Transfers** panel at the lower right with your display name, the file name and its size. Nothing is read from your disk until they choose **Accept…** and pick a destination folder. **Decline** or ignoring the offer for two minutes ends it.
+4. Before receiving, autovod checks free space in that folder and looks for an identical copy among recordings it has already checked and same-size videos in the folder. If one exists, nothing is sent and the panel offers **+ POV** for the existing file.
+5. Progress, speed and **Cancel** appear on both sides. Each 64 KB chunk is checked before it is written and a damaged chunk is requested again. The finished file is checked against the sender's checksum, then saved under its own name. If that name is taken, autovod adds (2), (3) and so on. Existing files are never replaced.
+6. If a connection drops or someone cancels, the partial file stays in the destination folder as .(checksum).autovod-part. After reconnecting, the sender chooses **Resume** and the recipient accepts into the same folder. The transfer continues from the last verified chunk. **Discard partial** deletes the partial file.
+
+Only the file name, size and checksum are shared with the room, never local paths. When two members exchange a file, the organizer's device relays the chunks in memory without saving them. **Upload limit** caps your sending speed. Each person can make at most six offers a minute and have three offers or transfers open at once. Transfers use the same direct WebRTC connection as the room, so they are only as reliable as that connection.
+
+## Align POVs
+
+Use **+ POV** to open up to three more recordings beside the main video, then choose **Sync** on a POV.
+
+- **Audio match** compares the sharp sounds in 20 seconds of the main video's audio around the playhead with the POV's audio. The label shows the result, its uncertainty in milliseconds and a high, medium or low confidence. A low-confidence match is reported but not applied. Matches work best when both recordings contain the same game audio. Caster commentary and music reduce confidence.
+- **Clock** estimates the offset from the recordings' creation timestamps, or from modification time minus duration when a file has none. Device clocks are not verified, so the estimate is marked low with an uncertainty of 2 to 5 seconds. Use it as a starting point for Audio match.
+- **Align here** locks the POV's current frame to the main video's current frame. **−1f / +1f** nudge by one 60 fps frame and **−0.1s / +0.1s** by a tenth of a second.
+- Recordings made on different devices can drift apart slowly. Align or match audio at two points at least a minute apart, or choose **Check drift** to measure audio near the start and end of the overlap. autovod then adjusts the offset over time and plays the POV at a matching rate. Drift above 2,000 ppm is treated as a mistake and ignored. **Reset drift** clears it.
+
+When a POV starts later or ends earlier than the main video, its tile shows **No footage at this point** and pauses until the overlap returns. Alignments are stored with the main video's review, keyed by the POV file. Older v0.12 builds still read a constant offset.
 
 ## Downloads and map review
 

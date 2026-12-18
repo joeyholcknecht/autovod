@@ -38,6 +38,19 @@ import { Timeline } from "./Timeline";
 import { Highlights } from "./HighlightPanel";
 import { ClipModal } from "./ClipModal";
 import { Room } from "./room.mts";
+import { nativeStore } from "./transferStore.mts";
+import { TransferDock } from "./TransferPanel";
+import {
+  addPoint,
+  clockGuess,
+  driftProbes,
+  legacyOffset,
+  offsetAt,
+  readAlign,
+  searchWindow,
+  type Clock,
+  type PovAlign,
+} from "./align.mts";
 import { type SyncComment, type SyncMessage } from "./sync.mts";
 import type { SavedReviewEntry } from "./library.mts";
 import type { Correction } from "./hills.mts";
@@ -55,7 +68,9 @@ type Review = {
   mapInk?: Record<string,DrawingStroke[]>;
   comments?: SyncComment[];
   povOffsets?: Record<string, number>;
+  povAlign?: Record<string, PovAlign>;
 };
+type Evidence = { offset: number; at: number; score: number; ratio: number; uncertainty: number; confidence: "high" | "medium" | "low" };
 type Source = { path: string; id: string; d: number };
 const filters = [{ name: "Video", extensions: ["mp4", "mov", "webm", "mkv"] }];
 const time = (s: number) =>
@@ -106,7 +121,7 @@ function App() {
   const [coachBrief, setCoachBrief] = useState<string>();
   const [layout,setLayout] = useState("original");
   const [burnCaptions, setBurnCaptions] = useState(false);
-  const [room]=useState(()=>new Room());
+  const [room]=useState(()=>new Room(nativeStore));
   const [,refreshRoom]=useState(0);
   const [ink,setInk]=useState<Extract<SyncMessage,{type:"draw"}>>();
   const [inbox,setInbox]=useState<SyncMessage[]>([]);
@@ -294,6 +309,33 @@ function App() {
       window.removeEventListener("keyup", release, true);
     };
   });
+  async function addPov(file: string) {
+    if (povs.length >= 3) throw Error("Up to four videos can play together. Remove a POV first.");
+    if (povs.some((p) => p.path === file) || file === src?.path) throw Error("That recording is already open.");
+    const [id, d] = await invoke<[string, number, unknown]>("inspect", { path: file });
+    const align = readAlign(review.povAlign?.[file], review.povOffsets?.[file]);
+    setPovs((list) => [...list, { id, path: file, d, align }]);
+  }
+  async function saveAlign(path: string, align: PovAlign, data = review) {
+    setPovs((list) => list.map((x) => (x.path === path ? { ...x, align } : x)));
+    await commit({
+      ...data,
+      povAlign: { ...data.povAlign, [path]: align },
+      povOffsets: { ...data.povOffsets, [path]: legacyOffset(align, pos) },
+    });
+  }
+  async function measure(p: PovSource, at: number, search: number) {
+    return invoke<Evidence>("align_audio", {
+      main: src!.path,
+      pov: p.path,
+      at,
+      guess: offsetAt(p.align, at),
+      search,
+      window: 20,
+    });
+  }
+  const evidenceText = (e: Evidence) =>
+    `match ${e.score.toFixed(2)}, peak ratio ${e.ratio.toFixed(2)}`;
   async function commit(data: Review) {
     await invoke("persist", { id: src!.id, data });
     setReview(data);
@@ -645,18 +687,57 @@ function App() {
                   pov={p}
                   masterPos={pos}
                   playing={playing}
-                  onAlign={(offset) => {
-                    setPovs(
-                      povs.map((x, j) => (j === idx ? { ...x, offset } : x)),
-                    );
-                    const povOffsets = {
-                      ...review.povOffsets,
-                      [p.path]: offset,
-                    };
-                    void task("Saving", async () => {
-                      await commit({ ...review, povOffsets });
-                    });
-                  }}
+                  busy={!!busy}
+                  onChange={(align) =>
+                    void task("Saving", () => saveAlign(p.path, align))
+                  }
+                  onAudio={() =>
+                    void task("Matching audio", async () => {
+                      const e = await measure(p, pos, searchWindow(p.align));
+                      if (e.confidence === "low") {
+                        message(`Audio evidence too weak (${evidenceText(e)}). Offset unchanged.`);
+                        return;
+                      }
+                      await saveAlign(p.path, addPoint(p.align, { at: e.at, offset: e.offset, method: "audio", uncertainty: e.uncertainty, confidence: e.confidence }));
+                      message(`Audio ${e.confidence} confidence: ${e.offset.toFixed(3)} s ±${Math.max(1, Math.round(e.uncertainty * 1000))} ms (${evidenceText(e)}).`);
+                    })
+                  }
+                  onClock={() =>
+                    void task("Reading clocks", async () => {
+                      const [m, v] = await Promise.all([
+                        invoke<Clock>("media_clock", { path: src.path }),
+                        invoke<Clock>("media_clock", { path: p.path }),
+                      ]);
+                      const g = clockGuess(m, v);
+                      if (!g) {
+                        message("Recording clocks are missing or too far apart.");
+                        return;
+                      }
+                      await saveAlign(p.path, { offset: g.offset, drift: 0, ref: pos, method: "clock", uncertainty: g.uncertainty, confidence: "low", points: [] });
+                      message(`Clock estimate from ${g.source} time: ${g.offset.toFixed(1)} s ±${g.uncertainty} s. Device clocks are unverified. Refine with Audio match.`);
+                    })
+                  }
+                  onDrift={() =>
+                    void task("Checking drift", async () => {
+                      const probes = driftProbes(p.align, src.d, p.d);
+                      if (!probes) {
+                        message("The recordings overlap for less than about two minutes.");
+                        return;
+                      }
+                      const search = Math.min(searchWindow(p.align), 30);
+                      const [e1, e2] = [await measure(p, probes[0], search), await measure(p, probes[1], search)];
+                      const weak = [e1, e2].find((e) => e.confidence === "low");
+                      if (weak) {
+                        message(`Drift not changed. One audio check was too weak (${evidenceText(weak)}).`);
+                        return;
+                      }
+                      const base = { ...p.align, drift: 0, points: [] };
+                      const point = (e: Evidence) => ({ at: e.at, offset: e.offset, method: "audio" as const, uncertainty: e.uncertainty, confidence: e.confidence });
+                      const next = addPoint(addPoint(base, point(e1)), point(e2));
+                      await saveAlign(p.path, next);
+                      message(next.drift ? `Drift ${(next.drift * 1e6).toFixed(0)} ppm over ${(e2.at - e1.at).toFixed(0)} s.` : "Measured drift was implausible and was not applied.");
+                    })
+                  }
                   onRemove={() => setPovs(povs.filter((_, j) => j !== idx))}
                 />
               ))}
@@ -695,12 +776,7 @@ function App() {
                     void task("Adding POV", async () => {
                       const file = await open({ filters });
                       if (!file) return;
-                      const [id, d] = await invoke<[string, number, unknown]>(
-                        "inspect",
-                        { path: file },
-                      );
-                      const offset = review.povOffsets?.[file] ?? 0;
-                      setPovs([...povs, { id, path: file, d, offset }]);
+                      await addPov(file);
                     })
                   }
                   title="Add another player POV (up to 4 total)"
@@ -1334,6 +1410,7 @@ function App() {
         />
       )}
       {showSync && <SyncModal room={room} onClose={()=>setShowSync(false)} />}
+      {room.transfers.items.size>0 && <TransferDock room={room} canAddPov={!!src&&povs.length<3} onAddPov={(file)=>void task("Adding POV",()=>addPov(file))} onMessage={message} />}
       {board && <MapBoard ink={review.mapInk} saveInk={src?async(key,strokes)=>{
         if(locked.current)throw Error("Wait for the current task to finish.");
         const mapInk={...review.mapInk};

@@ -1,6 +1,6 @@
 # autovod · Developer handoff
 
-## Starting point · v0.12.0
+## Starting point · v0.13.0
 
 This Windows desktop preview uses React, TypeScript, Rust, Tauri 2, SQLite, FFmpeg and WebView2. Continue the existing implementation. Keep local review free, independent and account-free. Preserve original recordings, saved reviews, corrections and exports. Do not introduce passwords, browser cookie access or uploads by default. Treat video metadata, room messages and imported files as untrusted. Never commit source footage, generated review data, private screenshots, signaling codes or credentials.
 
@@ -8,10 +8,12 @@ Read README.md, GUIDE.md and THIRD_PARTY.md before editing. In the original chec
 
 ### Where to start
 
-- ui/room.mts manages the local profile, saved teams, selected roster, member presence and WebRTC relay. ui/SyncModal.tsx handles team editing and individual invite exchanges. ui/sync.mts handles the data channel and wire validation.
+- ui/room.mts manages the local profile, saved teams, selected roster, member presence, peer slots (p0 organizer, p1–p7 members), the v0.13 capability handshake and WebRTC relay. ui/SyncModal.tsx handles team editing and individual invite exchanges. ui/sync.mts handles the JSON control channel, the separate ordered binary channel autovod-file and wire validation.
+- ui/transfer.mts holds the transfer protocol: message validation, name sanitizing, the organizer Hub (routes, offer limits, drops), the per-device Transfers state machine (consent, window of 32 × 64 KiB chunks, acks, rewinds, resume, cancel) and the rate cap. src-tauri/src/transfer.rs reads only user-picked files, writes only into user-picked folders, checks free space, verifies each chunk's SHA-256, verifies the final SHA-256, deduplicates via the media_hash SQLite table and links to an unused name. ui/TransferPanel.tsx is the opt-in UI and floating dock.
+- ui/align.mts models POV offsets with drift and evidence. src-tauri/src/align.rs provides audio onset cross-correlation and container clock reads. ui/MultiPov.tsx shows evidence, gaps and manual controls. review.povAlign stores the model and review.povOffsets keeps a constant offset for older builds.
 - ui/main.tsx wires the video element, inbound annotation queue and local review persistence. ui/Telestrator.tsx draws normalized strokes. ui/MultiPov.tsx handles local secondary recordings. src-tauri/src/main.rs owns SQLite, file authorization and media jobs.
 - ui/Dashboard.tsx and ui/coaching.mts provide cross-session analysis. ui/series.mts, ui/hardpoint.mts, ui/rotations.mts and ui/players.mts derive evidence. Avoid hardcoded results or match-specific timestamps.
-- Room signaling requires one fresh invite and reply per peer. The organizer must remain online. Up to eight slots exist. Three local instances have been tested. No public signaling service, TURN, host migration, file transfer, authenticated identity or history replay. The connected roster is a snapshot. Notes and saved video strokes persist by recording, not by team. Tactical board edits and deletes stay local. The latest live drawing preview may replace another simultaneous preview.
+- Room signaling requires one fresh invite and reply per peer. Invites keep the AV12 prefix so v0.12 devices can join. Capabilities are negotiated in-room. The organizer must remain online. Up to eight slots exist. Three WebView2 instances and four browser profiles have been tested on one machine. No public signaling service, TURN, host migration, authenticated identity or history replay. Transfers are opt-in per device and relayed by the organizer between members. The connected roster is a snapshot. Notes and saved video strokes persist by recording, not by team. Tactical board edits and deletes stay local. The latest live drawing preview may replace another simultaneous preview.
 - The portable Windows preview is unsigned. macOS remains experimental. Do not report cross-network reliability, tracking accuracy or signing without evidence.
 
 ### Windows verification for each release
@@ -33,10 +35,17 @@ cargo build --locked
 Pop-Location
 node tests/desktop.cjs
 node tests/rooms.cjs
+node tests/transfer-rtc.cjs
 npm.cmd run portable
 ~~~
 
+tests/transfer-rtc.cjs uses Microsoft Edge on Windows, or the browser at CHROME. For native transfer and hashing speed run cargo test --release --locked transfer_throughput -- --ignored --nocapture from src-tauri.
+
 Launch with npm.cmd run desktop. Check the generated ZIP and checksum under release/. The desktop tests use synthetic footage, temporary WebView profiles and local review records. Run one or two authorized local VODs for a targeted check. Report exactly what was tested, remaining limitations and paths changed. Update the docs, project version and both lockfiles. Never silently skip a failing check.
+
+## v0.13 status · 18 December 2026
+
+Implemented opt-in recording transfer and POV alignment on the existing rooms. See GUIDE.md for behavior, privacy and storage, and the local DESKTOP.md entry for measurements. Remaining gaps: no transfers across rooms or without the organizer, no TURN, no measurement over two physical networks yet, no UI automation of the native file and folder pickers, audio alignment depends on shared game audio and has not been measured on independently labeled real POV pairs.
 
 ## Claude prompt · v0.13
 

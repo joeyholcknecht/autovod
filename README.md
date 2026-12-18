@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">autovod</h1>
 <p align="center"><strong>A local-first film room for competitive Call of Duty</strong></p>
-<p align="center">Windows x64 &nbsp; · &nbsp; Desktop preview 0.12.0 &nbsp; · &nbsp; Rust + Tauri 2 &nbsp; · &nbsp; React + TypeScript</p>
+<p align="center">Windows x64 &nbsp; · &nbsp; Desktop preview 0.13.0 &nbsp; · &nbsp; Rust + Tauri 2 &nbsp; · &nbsp; React + TypeScript</p>
 <p align="center">
   <a href="https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/autovod.mp4"><strong>▶ 32-second walkthrough</strong></a> &nbsp; · &nbsp;
   <a href="#live-sync">Live Sync demo</a> &nbsp; · &nbsp;
@@ -19,7 +19,9 @@ A coach wants to see how a team entered the fourth Hardpoint hill. Finding that 
 
 ## Live Sync
 
-**New in v0.12** · Save named team workspaces and rosters, connect several teammates and give everyone playback controls. No account is required. [Set up a team room](GUIDE.md#team-workspaces) · [Release roadmap and handoff](ROADMAP.md)
+**New in v0.13** · Send a teammate your POV recording through the room, with consent on both ends and SHA-256 checks on every chunk. Line up POVs from game audio or recording clocks, see how certain the match is and correct drift. [Share recordings](GUIDE.md#recording-transfers) · [Align POVs](GUIDE.md#align-povs) · [Release roadmap and handoff](ROADMAP.md)
+
+v0.12 added named team workspaces and rosters. Several teammates can connect and everyone gets playback controls. No account is required. [Set up a team room](GUIDE.md#team-workspaces)
 
 In this v0.11 recording, the host pauses at the doorway and circles the angle. Watch the viewer on the right receive the same drawing. This capture uses two running instances of autovod on one Windows PC, connected over a WebRTC data channel.
 
@@ -27,9 +29,9 @@ In this v0.11 recording, the host pauses at the doorway and circles the angle. W
 
 [Open the Live Sync video in 1080p](https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/live-sync.mp4) · [View the WebRTC implementation](ui/sync.mts)
 
-Each person opens the same recording locally. Under **Teams · Live sync**, save a team, then exchange a separate invite and join code with each teammate. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play and seek. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device.
+Each person opens the same recording locally. Under **Teams · Live sync**, save a team, then exchange a separate invite and join code with each teammate. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play and seek. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device unless someone turns on **recording transfers** and sends one. Rooms with v0.12 devices keep working for playback, notes and drawings.
 
-For **multi-POV review**, use **+ POV** to compare up to four local video angles in one window.
+For **multi-POV review**, use **+ POV** to compare up to four local video angles in one window. **Sync** on a POV matches game audio against the main video, reads recording timestamps, or takes a manual offset, and can correct clock drift. Alignments are saved with the review.
 
 ## From review to a coaching clip
 
@@ -83,7 +85,7 @@ The first build can take several minutes. The media step downloads a checksum-pi
 - **Guest downloads** require Node.js 24 and yt-dlp on Windows. Run the included downloader/Update.ps1 in PowerShell from a source checkout or portable folder. For a separately installed desktop build use the same script with -ForInstalledApp. Only download public recordings you are permitted to save. Restricted videos and live streams are unsupported. No browser cookies or sign-in are used.
 - **Map artwork** is optional and installed separately. Extract your authorized layer pack, then choose **Maps → Import maps** and select the MW4 folder. Existing layers are preserved. Files are stored under %APPDATA%\app.autovod.desktop\maps\MW4. For example, Lotus\Lotus_Base.webp is the Lotus base layer. Without matching artwork the board can use a broadcast reference frame.
 - **Storage** lives in %APPDATA%\app.autovod.desktop\review.sqlite on Windows. Back up the database with autovod closed. Keep original recordings at their existing paths. Rescans can replace manual timeline and score edits after confirmation.
-- **Live sync** uses WebRTC and a Google STUN server. Share session invitations only with trusted peers. **AI Coach** can use local Ollama or send a text prompt and review summary to a provider you select. Cloud calls require your own key and may cost money.
+- **Live sync** uses WebRTC and a Google STUN server. Share session invitations only with trusted peers. **Recording transfers** are off until each device opts in. A recipient sees the file name, size and sender, then chooses a folder. Local folder paths are never sent. The organizer relays chunks between members without saving them. Partial downloads are kept in the chosen folder as a file named .(checksum).autovod-part so a dropped transfer can resume. Use **Discard partial** to remove one. **AI Coach** can use local Ollama or send a text prompt and review summary to a provider you select. Cloud calls require your own key and may cost money.
 - See the [review guide](GUIDE.md), [downloader setup](downloader/README.md) and [third-party notes](THIRD_PARTY.md).
 
 </details>
@@ -107,7 +109,7 @@ Pop-Location
 node tests/desktop.cjs
 ~~~
 
-Run `node tests/rooms.cjs` after the debug build for the Windows three-peer integration test. The Windows desktop smoke test uses generated footage and creates a test review in the current profile. With yt-dlp installed in downloader/bin, run node --test downloader/test.mjs for loopback media tests. Run npm.cmd run portable to create the Windows ZIP and checksum under release/. The optional installer build is for internal testing. See THIRD_PARTY.md before redistributing any builds.
+Run `node tests/rooms.cjs` after the debug build for the Windows three-peer integration test. `node tests/transfer-rtc.cjs` runs the room and transfer code over real WebRTC data channels between four browser profiles (Edge on Windows, or set CHROME to a Chrome executable). The Windows desktop smoke test uses generated footage and creates a test review in the current profile. With yt-dlp installed in downloader/bin, run node --test downloader/test.mjs for loopback media tests. Run npm.cmd run portable to create the Windows ZIP and checksum under release/. The optional installer build is for internal testing. See THIRD_PARTY.md before redistributing any builds.
 
 The portable archive includes NOTICES.txt, generated from local dependency packages. For a signed build, configure AUTOVOD_SIGN_CERT with your Windows code-signing certificate thumbprint and AUTOVOD_TIMESTAMP_URL with your HTTPS timestamp service. Ensure signtool.exe is on PATH. The packaging script stops on signing or verification failure. With no certificate configured the build remains unsigned.
 

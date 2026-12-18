@@ -1,6 +1,6 @@
 {
   "name": "autovod",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "autovod local film room",
   "scripts": {
     "typecheck": "tsc --noEmit --target ES2022 --lib DOM,ES2022 --module ESNext --moduleResolution Bundler --jsx react-jsx --strict --allowImportingTsExtensions --skipLibCheck ui/main.tsx",
@@ -9,7 +9,7 @@
     "package": "tauri build",
     "portable": "node scripts/portable.mjs",
     "media": "node scripts/media.mjs",
-    "test": "node --test tests/reel.test.mjs"
+    "test": "node --test tests/reel.test.mjs tests/transfer.test.mjs"
   },
   "type": "commonjs",
   "dependencies": {
