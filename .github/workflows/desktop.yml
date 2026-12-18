@@ -35,6 +35,16 @@ jobs:
       - name: Exercise room transfers over WebRTC
         if: runner.os == 'Windows'
         run: node tests/transfer-rtc.cjs
+      - name: Ensure WebView2 runtime is present
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runtime = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+          if (!(Test-Path $runtime)) {
+            choco install webview2-runtime -y --no-progress
+            if ($LASTEXITCODE) { throw 'WebView2 installation failed' }
+          }
+          Get-Item $runtime | Select-Object FullName
       - name: Check Windows desktop on synthetic footage
         if: runner.os == 'Windows'
         run: |

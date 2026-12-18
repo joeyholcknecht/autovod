@@ -17,24 +17,25 @@ async function main() {
     "libx264",
     path,
   ]);
-  const port = 10000 + Math.floor(Math.random() * 35000);
   for (const first of [true, false, null]) {
-    const app = spawn("src-tauri/target/debug/autovod.exe", first === null ? [] : [path], {
+    const port = 10000 + Math.floor(Math.random() * 35000);
+    const app = spawn(process.env.AUTOVOD_TEST_EXE || "src-tauri/target/debug/autovod.exe", first === null ? [] : [path], {
       env: {
         ...process.env,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-          "--remote-debugging-port=" + port,
+          "--remote-debugging-port=" + port + " --disable-gpu --no-first-run",
         WEBVIEW2_USER_DATA_FOLDER: path + ".webview",
       },
       stdio: "inherit",
     });
     try {
-      let browser;
+      let browser, lastError;
       for (let attempt = 0; attempt < 80 && !browser; attempt++) {
         await new Promise((r) => setTimeout(r, 500));
-        browser = await chromium.connectOverCDP("http://127.0.0.1:" + port).catch(() => null);
+        if (app.exitCode !== null) throw Error("Desktop exited before WebView2 started: " + app.exitCode);
+        browser = await chromium.connectOverCDP("http://127.0.0.1:" + port,{timeout:3000}).catch(e=>{lastError=e.message;return null});
       }
-      assert.ok(browser, "WebView2 did not start");
+      assert.ok(browser, "WebView2 did not start: " + lastError);
       const p = browser.contexts()[0].pages()[0];
       p.setDefaultTimeout(10000);
       if (first === null) {
@@ -184,7 +185,11 @@ async function main() {
       }
       await browser.close();
     } finally {
-      app.kill();
+      if(app.exitCode===null && app.signalCode===null){
+        const exited=new Promise(resolve=>app.once("exit",resolve));
+        app.kill();
+        await exited;
+      }
     }
   }
   console.log(
