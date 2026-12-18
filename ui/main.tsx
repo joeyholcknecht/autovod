@@ -41,6 +41,7 @@ import { Room } from "./room.mts";
 import { nativeStore } from "./transferStore.mts";
 import { TransferDock } from "./TransferPanel";
 import { captureReview } from "./stream";
+import { Updates } from "./Updates";
 import { LiveView } from "./LiveView";
 import {
   addPoint,
@@ -127,10 +128,11 @@ function App() {
   const captured=useRef<ReturnType<typeof captureReview>|undefined>(undefined);
   const [readyMain,setReadyMain]=useState<string>();
   const [,refreshRoom]=useState(0);
-  const [ink,setInk]=useState<Extract<SyncMessage,{type:"draw"}>>();
+  const [ink,setInk]=useState<Record<string,DrawingStroke[]>>({});
+  const [streamSaved,setStreamSaved]=useState<Extract<SyncMessage,{type:"draw"}>[]>([]);
   const [inbox,setInbox]=useState<SyncMessage[]>([]);
   const expected=useRef<{playing:boolean;t:number;until:number} | undefined>(undefined);
-  const remoteStrokes=ink&&Math.abs(ink.t-pos)<=1&&room.peers.size?ink.strokes:[];
+  const remoteStrokes=Object.values(ink).flat();
   const visibleInk=useMemo(()=>review.drawings?.filter(dr=>Math.abs(dr.t-pos)<=1).flatMap(dr=>dr.strokes)??[],[review.drawings,pos]);
   const [myTeam, setMyTeam] = useState(() => {
     try {
@@ -155,7 +157,10 @@ function App() {
     if(room.error)message(room.error);
     if(!room.peers.size||!room.shareMain){captured.current?.stop();captured.current=undefined;}
     refreshRoom(n=>n+1);
-    if(!room.role){setInk(undefined);expected.current=undefined;}
+    if(!room.role){setInk({});setStreamSaved([]);expected.current=undefined;}else{
+      const ids=new Set<string>(room.peerList().map(p=>p.id));
+      setInk(old=>Object.fromEntries(Object.entries(old).filter(([id])=>ids.has(id))))
+    }
   };
   room.duration=()=>room.fallback||src?.d||0;
   room.mainPath=()=>src?.path;
@@ -192,6 +197,11 @@ function App() {
     room.send(state);
   }
   room.receive=m=>{
+    if(m.type==="draw"){
+      setInk(old=>({...old,[m.sender??"p0"]:m.saved?[]:m.strokes}));
+      if(!m.saved)return;
+      if(room.need){setStreamSaved(list=>[...list.slice(-99),m]);return}
+    }
     if(room.need && room.role==="member")return;
     if(m.type==="state"){
       const v=player.current;if(!v)return;
@@ -201,7 +211,7 @@ function App() {
       if(!m.playing&&!v.paused)v.pause();
       return;
     }
-    if(m.type==="draw"){setInk(m.saved?undefined:m);if(!m.saved)return;}
+
     if(m.type==="comment"||m.type==="draw")setInbox(list=>[...list,m]);
   };
   useEffect(()=>{
@@ -255,7 +265,7 @@ function App() {
         if(room.need)room.mainReady()
         keepRoom=true
       }else if(keepRoom)return
-      setInbox([]);setDrawMode(false);setStrokes([]);setDrawNote("");
+      setInbox(keepRoom?streamSaved:[]);setStreamSaved([]);setDrawMode(false);setStrokes([]);setDrawNote("");
       player.current?.pause();
       if(id===src?.id && player.current) {
         player.current.currentTime=at;
@@ -342,8 +352,8 @@ function App() {
       }
       if (e.key === "i") setMark(v.currentTime);
       if (e.key === "o" && !busy) newClip();
-      if (e.key === "d" && !busy) {
-        if (!drawMode) {v.pause();setStrokes([]);setDrawNote("");}else room.send({type:"draw",t:v.currentTime,strokes:[]});
+      if (e.key === "d" && !e.repeat && !busy) {
+        if (!drawMode) {setStrokes([]);setDrawNote("");}else room.send({type:"draw",t:v.currentTime,strokes:[]});
         setDrawMode(!drawMode);
       }
     }
@@ -635,7 +645,7 @@ function App() {
         </button>
       </header>
       {room.role==="member" && room.need && room.online.length>0 ? (
-        <LiveView room={room} />
+        <LiveView room={room} remote={remoteStrokes} saved={streamSaved} onSave={m=>setStreamSaved(list=>[...list.slice(-99),m])} />
       ) : !src ? (
         <section className="empty">
           <article>
@@ -816,7 +826,6 @@ function App() {
                   className={drawMode ? "primary" : ""}
                   onClick={() => {
                     if (!drawMode) {
-                      player.current?.pause();
                       const existing = room.role?undefined:review.drawings?.find(
                         (dr) => Math.abs(dr.t - pos) <= 1,
                       );
@@ -1459,7 +1468,8 @@ function App() {
         </section>
       )}
       <footer role="status">
-        {busy || msg || "Local only · Space to play or pause"}
+        <span className="grow">{busy || msg || "Local only · Space to play or pause"}</span>
+        <Updates blocked={!!(busy||room.role||drawMode||draft||downloads||playing)} />
       </footer>
       {coachBrief !== undefined && (
         <CoachModal

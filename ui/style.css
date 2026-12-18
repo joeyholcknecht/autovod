@@ -1839,3 +1839,10 @@ details[open] > summary {
 @media(max-width:780px) {
   .dash-alias-form { grid-template-columns: 1fr; }
 }
+footer {display:flex;align-items:center;gap:10px;padding:5px 16px}
+.updates {position:relative;flex-shrink:0}
+.updates>button {padding:4px 9px;font-size:12px}
+.updates aside {position:absolute;z-index:15;right:0;bottom:calc(100% + 12px);width:344px;padding:17px;background:#161c24;color:#edf2fa;border:1px solid #394653;border-radius:10px;box-shadow:0 10px 35px #0009;display:grid;gap:12px}
+.updates p {margin:0;line-height:1.45}
+.updates aside label {display:flex;gap:7px;align-items:center}
+.live-view .bar {flex-wrap:wrap}

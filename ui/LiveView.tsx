@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Telestrator, type DrawingStroke } from "./Telestrator";
+import type { SyncMessage } from "./sync.mts";
 import type { Room } from "./room.mts";
 import { describe, formatBytes } from "./transfer.mts";
 
@@ -8,7 +10,53 @@ const clock = (s: number) =>
     .join(":");
 
 /** Shown to a member who joined without the recording: live stream plus download progress. */
-export function LiveView({ room: r }: { room: Room }) {
+type Drawing = Extract<SyncMessage, { type: "draw" }>;
+export function LiveView({
+  room: r,
+  remote,
+  saved,
+  onSave,
+}: {
+  room: Room;
+  remote: DrawingStroke[];
+  saved: Drawing[];
+  onSave: (m: Drawing) => void;
+}) {
+  const [drawing, setDrawing] = useState(false);
+  const [local, setLocal] = useState<DrawingStroke[]>([]);
+  const change = (strokes: DrawingStroke[]) => {
+    setLocal(strokes);
+    r.send({ type: "draw", strokes, t: now() });
+  };
+  const toggle = () => {
+    if (drawing) change([]);
+    setDrawing(!drawing);
+  };
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        e.key.toLowerCase() !== "d" ||
+        e.repeat ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        document.querySelector(".shade,.sync-modal")
+      )
+        return;
+      toggle();
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  useEffect(
+    () => () => {
+      if (r.role === "member")
+        r.send({ type: "draw", strokes: [], t: r.last?.t ?? 0 });
+    },
+    [r],
+  );
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [, tick] = useState(0);
@@ -42,6 +90,12 @@ export function LiveView({ room: r }: { room: Room }) {
     r.send(state);
     r.changed();
   };
+  const visible = [
+    ...remote,
+    ...saved
+      .filter((m) => Math.abs(m.t - now()) <= 1)
+      .flatMap((m) => m.strokes),
+  ];
   const m = r.main;
   const item = m?.sha256
     ? r.transfers.list().find((i) => i.dir === "in" && i.sha256 === m.sha256)
@@ -57,6 +111,17 @@ export function LiveView({ room: r }: { room: Room }) {
         </small>
         <div className="live-frame">
           <video ref={ref} autoPlay playsInline muted={muted} />
+          {visible.length > 0 && (
+            <Telestrator active={false} strokes={visible} onChange={() => {}} />
+          )}
+          {drawing && (
+            <Telestrator
+              key="editor"
+              active
+              strokes={local}
+              onChange={change}
+            />
+          )}
           {r.error && !r.stream && <p className="live-wait">{r.error}</p>}
           {!r.error && waiting && (
             <p className="live-wait">Waiting for the organizer's stream…</p>
@@ -78,6 +143,32 @@ export function LiveView({ room: r }: { room: Room }) {
           <code>
             {clock(now())} / {clock(d)}
           </code>
+          <button
+            disabled={!r.stream}
+            className={drawing ? "primary" : ""}
+            onClick={toggle}
+          >
+            D · Draw
+          </button>
+          {drawing && (
+            <button
+              disabled={!local.length}
+              onClick={() => {
+                const m: Drawing = {
+                  type: "draw",
+                  saved: true,
+                  t: now(),
+                  strokes: local,
+                };
+                r.send(m);
+                onSave(m);
+                setLocal([]);
+                setDrawing(false);
+              }}
+            >
+              Save drawing
+            </button>
+          )}
           <span className="grow" />
           <button onClick={() => setMuted(!muted)}>
             {muted ? "Unmute" : "Mute"}

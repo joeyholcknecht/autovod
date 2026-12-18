@@ -434,6 +434,7 @@ export class Room {
         if (id) this.deliver(this.hub.route(id, m));
         return;
       }
+      if (m.type === "draw") m.sender = this.ids.get(p);
       if (m.type === "comment") m.comment.author = this.peers.get(p);
     } else {
       if (m.type === "hello") return;

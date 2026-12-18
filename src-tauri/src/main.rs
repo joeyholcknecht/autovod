@@ -6,6 +6,7 @@ mod lobby;
 mod maps;
 mod players;
 mod transfer;
+mod updates;
 use analysis::{command, Segment};
 use rusqlite::Connection;
 use std::{
@@ -935,11 +936,16 @@ fn room_lan_address() -> Res<String> {
     }
 }
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(transfer::Transfers::default())
         .manage(lobby::Lobby::default())
         .invoke_handler(tauri::generate_handler![
+            updates::check_release,
+            updates::install_release,
             downloads::download_vod,
             downloads::save_download_scan,
             write_reel,

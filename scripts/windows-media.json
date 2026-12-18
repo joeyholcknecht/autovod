@@ -1,5 +1,7 @@
 {
   "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
   "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
-  "folder": "ffmpeg-9.1-essentials_build"
+  "folder": "ffmpeg-9.1-essentials_build",
+  "ffmpeg": "ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07",
+  "ffprobe": "DF0199F606FAA88E9AD192732A7C3987ACFB647663534C297772E17730611A08"
 }

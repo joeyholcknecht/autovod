@@ -26,6 +26,37 @@ export function Telestrator({
   const [color, setColor] = useState(COLORS[0]);
   const drawing = useRef<DrawingStroke | null>(null);
 
+  // Anchor normalized points to the actual image, excluding letterboxing.
+  useEffect(() => {
+    const layer = canvas.current?.parentElement;
+    const box = layer?.parentElement;
+    const video = box?.querySelector("video");
+    if (!layer || !box || !video || !box.matches(".video-box,.live-frame"))
+      return;
+    const fit = () => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const scale = Math.min(
+        video.clientWidth / video.videoWidth,
+        video.clientHeight / video.videoHeight,
+      );
+      const w = video.videoWidth * scale,
+        h = video.videoHeight * scale;
+      Object.assign(layer.style, {
+        width: w + "px",
+        height: h + "px",
+        left: video.offsetLeft + (video.clientWidth - w) / 2 + "px",
+        top: video.offsetTop + (video.clientHeight - h) / 2 + "px",
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(video);
+    video.addEventListener("resize", fit);
+    fit();
+    return () => {
+      observer.disconnect();
+      video.removeEventListener("resize", fit);
+    };
+  }, []);
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
@@ -52,22 +83,37 @@ export function Telestrator({
     }
   }, [strokes, active]);
 
-  useEffect(()=>{
-    if(!active)return;
-    function undo(e:KeyboardEvent){
-      if(e.defaultPrevented||(!e.ctrlKey&&!e.metaKey)||e.altKey||e.shiftKey||
-        e.key.toLowerCase()!=="z"||e.isComposing)return;
-      if(e.target instanceof HTMLElement &&
-        (e.target.isContentEditable||e.target.closest("input,textarea,select")))return;
-      if(document.querySelector(".atlas")&&!canvas.current?.closest(".atlas"))return;
+  useEffect(() => {
+    if (!active) return;
+    function undo(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        (!e.ctrlKey && !e.metaKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.key.toLowerCase() !== "z" ||
+        e.isComposing
+      )
+        return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest("input,textarea,select"))
+      )
+        return;
+      if (
+        document.querySelector(".atlas") &&
+        !canvas.current?.closest(".atlas")
+      )
+        return;
       e.preventDefault();
-      if(e.repeat||!strokes.length)return;
-      drawing.current=null;
-      onChange(strokes.slice(0,-1));
+      if (e.repeat || !strokes.length) return;
+      drawing.current = null;
+      onChange(strokes.slice(0, -1));
     }
-    window.addEventListener("keydown",undo);
-    return ()=>window.removeEventListener("keydown",undo);
-  },[active,strokes,onChange]);
+    window.addEventListener("keydown", undo);
+    return () => window.removeEventListener("keydown", undo);
+  }, [active, strokes, onChange]);
 
   function pt(e: React.PointerEvent<HTMLCanvasElement>): [number, number] {
     const r = e.currentTarget.getBoundingClientRect();
@@ -82,7 +128,7 @@ export function Telestrator({
       <canvas
         ref={canvas}
         onPointerDown={(e) => {
-          if (!active || !e.isPrimary || e.button!==0) return;
+          if (!active || !e.isPrimary || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           const p = pt(e);
           drawing.current = { color, pts: [p, p] };
@@ -90,11 +136,18 @@ export function Telestrator({
         }}
         onPointerMove={(e) => {
           if (!active || !drawing.current) return;
-          drawing.current.pts.push(pt(e));
+          if (drawing.current.pts.length >= 2000) return;
+          drawing.current.pts.push(
+            pt(e).map((n) => Math.round(n * 10000) / 10000) as [number, number],
+          );
           onChange([...strokes.slice(0, -1), { ...drawing.current }]);
         }}
-        onLostPointerCapture={()=>{drawing.current=null;}}
-        onPointerCancel={()=>{drawing.current=null;}}
+        onLostPointerCapture={() => {
+          drawing.current = null;
+        }}
+        onPointerCancel={() => {
+          drawing.current = null;
+        }}
         onPointerUp={() => {
           drawing.current = null;
         }}

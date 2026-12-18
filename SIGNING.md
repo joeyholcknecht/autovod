@@ -1,6 +1,10 @@
 # Code signing policy
 
-The [Windows preview](https://github.com/joeyholcknecht/autovod/releases) is unsigned. autovod is pursuing free code signing through [SignPath.io](https://signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/). The project applied on December 18, 2026 and is awaiting review. No current release claims their signature.
+The [Windows preview](https://github.com/joeyholcknecht/autovod/releases) has no Windows Authenticode publisher signature. autovod is pursuing free code signing through [SignPath.io](https://signpath.io/) with a certificate from [SignPath Foundation](https://signpath.org/). The project applied on December 18, 2026 and is awaiting review. No current release claims their signature.
+
+## Update integrity
+
+Windows 0.14.0 and later use Tauri updater signatures. The client checks the installer and signed version against its embedded public key. This signature protects updates independently of Windows publisher identity. To prepare a release, build the portable archive and Windows installer, apply any approved publisher signature first, then run `scripts/sign-update.ps1` on the maintainer’s signing machine. Test with `cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_update`. Attach the final EXE, .sig, .sha256 and latest.json together to the matching GitHub release. Never commit private keys or password files.
 
 ## Release responsibilities
 
@@ -10,7 +14,7 @@ Download installers from GitHub Releases. Compare the installer SHA-256 with its
 
 ## Privacy policy
 
-autovod stores recordings, review data and preferences locally. It does not collect usage analytics or check for app updates in version 0.13.0.
+autovod stores recordings, review data and preferences locally. It does not collect usage analytics. Starting with 0.14.0, Windows checks GitHub Releases for updates on launch and every six hours. GitHub receives standard request information including your IP address. You can disable these checks in Updates. Installing an update requires a click.
 
 - Setup downloads media tools from [Gyan](https://www.gyan.dev/ffmpeg/builds/). Network services can see your IP address and request metadata.
 - Starting or joining a review uses [Google](https://policies.google.com/privacy) STUN. Internet invites also exchange encrypted connection details via the [EMQX public broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker). The broker can observe client addresses, random topics, timing and message sizes. LAN and manual invitations avoid that broker.

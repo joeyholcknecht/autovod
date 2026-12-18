@@ -24,6 +24,7 @@ export type SyncMessage =
       type: "draw";
       strokes: DrawingStroke[];
       t: number;
+      sender?: string;
       saved?: boolean;
       note?: string;
     }
@@ -140,6 +141,10 @@ export function parseSyncMessage(raw: string): SyncMessage | undefined {
           color,
           pts,
         })),
+        sender:
+          typeof m.sender === "string" && /^p[0-7]$/.test(m.sender)
+            ? m.sender
+            : undefined,
         saved: m.saved === true,
         note: m.note,
       };

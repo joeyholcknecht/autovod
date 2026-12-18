@@ -144,8 +144,62 @@ async function main() {
         ?.textContent.includes("00:00:02"),
     );
     assert.notEqual(await pixels(), first);
+    // Verify actual ink pixels on both sides while the video clock advances.
+    async function draw(p) {
+      await click(p, "D · Draw");
+      const pen = p.locator(".telestrator.draw-active canvas");
+      const rect = await pen.boundingBox();
+      await p.mouse.move(
+        rect.x + rect.width * 0.4,
+        rect.y + rect.height * 0.45,
+      );
+      await p.mouse.down();
+      await p.mouse.move(
+        rect.x + rect.width * 0.6,
+        rect.y + rect.height * 0.7,
+        { steps: 8 },
+      );
+      await p.mouse.up();
+    }
+    const ink = (p) =>
+      p.waitForFunction(() =>
+        Array.from(
+          document.querySelectorAll(".telestrator:not(.draw-active) canvas"),
+        ).some((canvas) => {
+          const data = canvas
+            .getContext("2d")
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+          return data.some((n, i) => i % 4 === 3 && n > 0);
+        }),
+      );
+    await draw(a);
+    await ink(c);
+    await draw(c);
+    await ink(a);
+    await ink(b);
+    const t = await video(a).evaluate((v) => v.currentTime);
+    await a.waitForFunction(
+      (t) => document.querySelector("video").currentTime > t + 1.2,
+      t,
+    );
+    await ink(c);
+    await c.keyboard.press("Control+z");
+    await a
+      .locator(".telestrator:not(.draw-active)")
+      .waitFor({ state: "detached" });
+    await ink(c);
+    await click(c, "D · Draw");
+    await click(a, "D · Draw");
+    await c.locator(".telestrator").waitFor({ state: "detached" });
+    console.log(
+      "Bidirectional host and stream drawing during playback and independent undo passed",
+    );
     await click(c, "Pause");
     await a.waitForFunction(() => document.querySelector("video").paused);
+    await draw(c);
+    await click(c, "Save drawing");
+    for (const p of [a, b]) await p.locator(".draw-chip").first().waitFor();
+    await ink(c);
     await click(c, "+10s");
     await a.waitForFunction(
       () => document.querySelector("video").currentTime > 11,
@@ -163,6 +217,7 @@ async function main() {
         !document.querySelector(".video-box video").paused,
     );
     await c.getByText("Live · 3", { exact: true }).waitFor();
+    await c.locator(".draw-chip").first().waitFor();
     await video(a).evaluate((v) => v.pause());
     await c.waitForFunction(() => document.querySelector("video").paused);
     console.log(
@@ -196,7 +251,11 @@ async function main() {
   await c.mouse.up();
   for (const p of [a, b]) await p.locator(".telestrator canvas").waitFor();
   await click(c, "Save drawing");
-  for (const p of [a, b, c]) await p.locator(".draw-chip").waitFor();
+  for (const p of [a, b, c])
+    await p
+      .locator(".draw-chip")
+      .nth(automatic ? 1 : 0)
+      .waitFor();
   await openRoom(c);
   await click(c, "Leave room");
   await a.getByText("Live · 2").waitFor();

@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">autovod</h1>
 <p align="center"><strong>A local-first film room for competitive Call of Duty</strong></p>
-<p align="center">Windows x64 &nbsp; · &nbsp; Desktop preview 0.13.0 &nbsp; · &nbsp; Rust + Tauri 2 &nbsp; · &nbsp; React + TypeScript</p>
+<p align="center">Windows x64 &nbsp; · &nbsp; Desktop preview 0.14.0 &nbsp; · &nbsp; Rust + Tauri 2 &nbsp; · &nbsp; React + TypeScript</p>
 <p align="center">
   <a href="https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe"><strong>Download for Windows x64 (.exe)</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/autovod.mp4"><strong>▶ 32-second walkthrough</strong></a> &nbsp; · &nbsp;
@@ -30,7 +30,7 @@ In this v0.11 recording, the host pauses at the doorway and circles the angle. W
 
 [Open the Live Sync video in 1080p](https://github.com/joeyholcknecht/autovod/raw/refs/heads/main/docs/media/live-sync.mp4) · [View the WebRTC implementation](ui/sync.mts)
 
-Under **Teams · Live sync**, choose **Create a review** or **Join a review**. Each person opens the same recording locally, or a teammate without it streams or downloads it from the organizer. Choose **Internet · one code** for remote teammates or **Trusted LAN · one code** on a private network. Send a fresh three-minute invite privately to each teammate. Their app replies automatically. Older builds can use **Manual · two codes**. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play and seek. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device unless someone turns on **recording transfers** and sends one. Rooms with v0.12 devices keep working for playback, notes and drawings.
+Under **Teams · Live sync**, choose **Create a review** or **Join a review**. Each person opens the same recording locally, or a teammate without it streams or downloads it from the organizer. Choose **Internet · one code** for remote teammates or **Trusted LAN · one code** on a private network. Send a fresh three-minute invite privately to each teammate. Their app replies automatically. Older builds can use **Manual · two codes**. The organizer relays playback, new notes and video drawings over WebRTC. Everyone can pause, play, seek and draw during playback, including stream viewers. The organizer must stay connected. Rooms have eight slots, including the organizer. Three local instances have been tested. Recordings stay on each device unless someone turns on **recording transfers** and sends one. Rooms with v0.12 devices keep working for playback, notes and drawings.
 
 For **multi-POV review**, use **+ POV** to compare up to four local video angles in one window. **Sync** on a POV matches game audio against the main video, reads recording timestamps, or takes a manual offset, and can correct clock drift. Alignments are saved with the review.
 
@@ -58,9 +58,9 @@ The coaching dashboard compares sessions across Hardpoint, Search & Destroy and 
 
 ## Run the Windows preview
 
-**[Download the Windows installer](https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe)** and run **autovod-setup-x64.exe**. Setup installs for your account, downloads and verifies about 120 MB of FFmpeg tools, and adds autovod to the Start menu. No compilation is required. You need an internet connection during setup and [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) for playback. This preview is unsigned, so Windows may show an unknown publisher warning. The [release page](https://github.com/joeyholcknecht/autovod/releases/latest) includes the SHA-256 checksum.
+**[Download the Windows installer](https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe)** and run **autovod-setup-x64.exe**. On first install, setup installs for your account, downloads and verifies about 120 MB of FFmpeg tools, and adds autovod to the Start menu. No compilation is required. You need an internet connection during setup and [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) for playback. This preview is unsigned, so Windows may show an unknown publisher warning. The [release page](https://github.com/joeyholcknecht/autovod/releases/latest) includes the SHA-256 checksum.
 
-**Updates** · Version 0.13.0 does not check for updates. Close autovod, download the newest installer from [Releases](https://github.com/joeyholcknecht/autovod/releases/latest) and run it under the same Windows account. No uninstall is needed. Keep an internet connection available for the media download.
+**Updates** · If you have 0.13.0, close the app and run the new installer once. Windows 0.14.0 checks GitHub on launch and every six hours while open. Choose **Update now** to verify, install and restart. Use **Updates** in the footer to check manually or turn off automatic checks. Setup reuses verified media tools.
 
 **Portable ZIP** · If you have the Windows x64 portable build, extract the entire ZIP into a writable folder. Verify its SHA-256 against the companion checksum. Run **Setup.cmd** once to fetch and verify FFmpeg and FFprobe. Then launch **autovod.exe** directly. The preview is unsigned. If Windows blocks a script, review it before allowing it under your local policy. The portable build requires WebView2. GitHub's automatic source archives contain source code only.
 
