@@ -25,6 +25,8 @@ for (const [source, dest] of [
   ["scripts/Setup.ps1", "Setup.ps1"],
   ["scripts/windows-media.json", "windows-media.json"],
   ["downloader/Update.ps1", "downloader/Update.ps1"],
+  ["LICENSE", "LICENSE"],
+  ["SIGNING.md", "SIGNING.md"],
   ["README.md", "README.md"],
   ["GUIDE.md", "GUIDE.md"],
   ["ROADMAP.md", "ROADMAP.md"],

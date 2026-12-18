@@ -1,0 +1,45 @@
+name: Windows installer candidate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run media
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - run: npm run portable
+      - name: Build unsigned installer and check product metadata
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE) { throw 'NSIS installation failed' }
+          $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
+          ./scripts/windows-installer.ps1
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($exe in 'src-tauri/target/release/autovod.exe','release/autovod-setup-x64.exe') {
+            $info = (Get-Item $exe).VersionInfo
+            if ($info.ProductName -ne 'autovod' -or $info.ProductVersion -ne $version) {
+              throw "Incorrect product metadata in $exe"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-x64
+          path: |
+            release/autovod-setup-x64.exe
+            release/autovod-setup-x64.exe.sha256
+            release/autovod-*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -2,6 +2,13 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 Name "autovod"
+VIProductVersion "${VERSION}.0"
+VIFileVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1033 "ProductName" "autovod"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileDescription" "autovod Windows installer"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 Joey Holcknecht"
 OutFile "..\release\autovod-setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\autovod"
 RequestExecutionLevel user
@@ -46,6 +53,8 @@ Section
   ${EnableX64FSRedirection}
   SetOutPath "$INSTDIR"
   File "${STAGE}\autovod.exe"
+  File "${STAGE}\LICENSE"
+  File "${STAGE}\SIGNING.md"
   File "${STAGE}\NOTICES.txt"
   File "${STAGE}\THIRD_PARTY.md"
   File "${STAGE}\GUIDE.md"
@@ -75,6 +84,8 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\autovod.exe"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\SIGNING.md"
   Delete "$INSTDIR\NOTICES.txt"
   Delete "$INSTDIR\THIRD_PARTY.md"
   Delete "$INSTDIR\GUIDE.md"

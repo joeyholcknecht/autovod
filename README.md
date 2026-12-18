@@ -60,6 +60,8 @@ The coaching dashboard compares sessions across Hardpoint, Search & Destroy and 
 
 **[Download the Windows installer](https://github.com/joeyholcknecht/autovod/releases/latest/download/autovod-setup-x64.exe)** and run **autovod-setup-x64.exe**. Setup installs for your account, downloads and verifies about 120 MB of FFmpeg tools, and adds autovod to the Start menu. No compilation is required. You need an internet connection during setup and [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) for playback. This preview is unsigned, so Windows may show an unknown publisher warning. The [release page](https://github.com/joeyholcknecht/autovod/releases/latest) includes the SHA-256 checksum.
 
+**Updates** · Version 0.13.0 does not check for updates. Close autovod, download the newest installer from [Releases](https://github.com/joeyholcknecht/autovod/releases/latest) and run it under the same Windows account. No uninstall is needed. Keep an internet connection available for the media download.
+
 **Portable ZIP** · If you have the Windows x64 portable build, extract the entire ZIP into a writable folder. Verify its SHA-256 against the companion checksum. Run **Setup.cmd** once to fetch and verify FFmpeg and FFprobe. Then launch **autovod.exe** directly. The preview is unsigned. If Windows blocks a script, review it before allowing it under your local policy. The portable build requires WebView2. GitHub's automatic source archives contain source code only.
 
 **From source** · Use Windows x64 with Node.js 24, npm, stable Rust (MSVC), Visual Studio Build Tools with Desktop development with C++, a Windows SDK, WebView2, curl and tar. In PowerShell, from the project root, run
@@ -117,3 +119,11 @@ Run `node tests/rooms.cjs` after the debug build for the Windows three-peer inte
 The portable archive includes NOTICES.txt, generated from local dependency packages. For a signed build, configure AUTOVOD_SIGN_CERT with your Windows code-signing certificate thumbprint and AUTOVOD_TIMESTAMP_URL with your HTTPS timestamp service. Ensure signtool.exe is on PATH. The packaging script stops on signing or verification failure. With no certificate configured the build remains unsigned.
 
 Windows x64 is the tested target. macOS builds are experimental. Keep private match files, screenshots, review databases, credentials and analysis output out of commits and issue reports.
+
+## Code signing policy
+
+The current preview is unsigned. See the [Code signing policy](SIGNING.md) and [privacy policy](SIGNING.md#privacy-policy) for release checks, signing plans and network use.
+
+## License
+
+Original autovod code is available under the [MIT license](LICENSE). [Third-party materials](THIRD_PARTY.md), including footage and game assets, retain their own terms.

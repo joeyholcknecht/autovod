@@ -11,4 +11,4 @@ The Windows ZIP includes a generated NOTICES.txt with package versions, source l
 
 The source tree, portable ZIP and public NSIS installer exclude media binaries and yt-dlp. The public installer downloads the pinned FFmpeg archive from Gyan during setup, verifies SHA-256, and installs the supplied license with the tools. It includes NOTICES.txt. Tauri installers produced locally bundle media tools. Keep those bundled Tauri installers internal pending review of exact dependencies, license texts, corresponding source and build scripts, codec requirements and signing. Review notices and licenses for linked application dependencies before distributing a binary.
 
-No project-wide reuse license has been selected for the original application code.
+The [MIT license](LICENSE) covers original autovod code. Third-party software, broadcast footage, game artwork, trademarks and map assets remain subject to their respective rights and licenses.
