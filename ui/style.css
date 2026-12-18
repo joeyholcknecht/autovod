@@ -1776,3 +1776,26 @@ details[open] > summary {
 .sync-card small,.sync-modal .team-online {color:#bcfa57}
 .sync-modal [role=alert]{color:#ffad9b}
 .telestrator.draw-active canvas{touch-action:none}
+.dash-tabs { display: flex; gap: 0; border-bottom: 1px solid #2c3038; flex-shrink: 0; }
+.dash-tabs button { flex: 1; border: none; border-radius: 0; background: none; border-bottom: 2px solid transparent; padding: 8px 6px; font-size: 12px; color: #a1abb8; }
+.dash-tabs button.active { border-color: #bcfa57; color: #bcfa57; }
+.dash-assoc-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.dash-assoc-row input[type="date"] { padding: 4px 6px; font-size: 12px; }
+.dash-alias-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) auto; gap: 8px; margin: 6px 0; }
+.dash-alias-form input { padding: 6px 8px; font-size: 12px; min-width: 0; }
+.intel-list { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 180px; padding-right: 4px; }
+.intel-card { background: #191f27; border: 1px solid #2c3542; border-radius: 8px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
+.intel-stats, .intel-modes { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #c4ced9; }
+.intel-modes span { background: #12171e; border: 1px solid #2a313d; border-radius: 4px; padding: 2px 7px; font-size: 11px; }
+.intel-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.intel-links button { padding: 4px 8px; font-size: 11px; font-weight: 400; text-align: left; }
+.intel-links code { color: #80cff6; margin-right: 4px; }
+.intel-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #394452; color: #c4ced9; white-space: nowrap; }
+.intel-badge.tier-higher, .intel-badge.veto-pick { border-color: #bcfa57; color: #bcfa57; background: #202c1b; }
+.intel-badge.tier-moderate { border-color: #89d5ff; color: #89d5ff; background: #182734; }
+.intel-badge.tier-low, .intel-badge.tier-insufficient { border-color: #d9a760; color: #ffcf8c; background: #2e2418; }
+.intel-badge.veto-ban { border-color: #ff998c; color: #ff998c; background: #2e1d1c; }
+.intel-warn { color: #ffad9b; font-size: 12px; }
+@media(max-width:780px) {
+  .dash-alias-form { grid-template-columns: 1fr; }
+}
